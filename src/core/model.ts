@@ -9,6 +9,7 @@ namespace Rift {
     pending: Values;
     discount: number;
     echo: number;
+    rewind: number;
     x: number;
     y: number;
     dead: number;
@@ -48,16 +49,7 @@ namespace Rift {
     for (const [k, v] of Object.entries(p.temp)) m[k] = (m[k] || 0) + v;
     const v = (k: string) => m[k] || 0,
       b = config.base;
-    const form = [
-      '기본 투사체',
-      '레이저',
-      '회전 톱날',
-      '에너지 톱날',
-      '연쇄 번개',
-      '연쇄 광선',
-      '전격 톱날',
-      '연쇄 에너지 톱날',
-    ][Number(!!m.laser) + 2 * Number(!!m.saw) + 4 * Number(!!m.chain)];
+    const form = m.laser ? (m.chain ? '연쇄 광선' : '레이저') : m.chain ? '연쇄 번개' : '투사체';
     return {
       ...b,
       damage: (b.damage + v('damage') + p.gold * v('damagePerGold')) * (1 + v('damagePct')),
@@ -72,7 +64,7 @@ namespace Rift {
       crit: Math.min(config.caps.crit, b.crit + v('crit')),
       resist: Math.min(config.caps.resist, b.resist + v('resist')),
       regen: b.regen + v('regen'),
-      form,
+      form: m.saw ? '회전 ' + form : form === '투사체' ? '기본 투사체' : form,
       held,
       mods: m,
     };
@@ -83,7 +75,10 @@ namespace Rift {
     core = config.coreHp;
     shop: string[] = [];
     wave: Entry[] = [];
-    enemyCountMultiplier = 1;
+    private enemyCountOverride?: number;
+    get enemyCountMultiplier() {
+      return this.enemyCountOverride ?? stageCountMultiplier(this.round);
+    }
     uid = 0;
     choice: Choice | null = null;
     resolving = false;
@@ -94,7 +89,7 @@ namespace Rift {
     timer = 0;
     roundCore = config.coreHp;
     rng: () => number;
-    speed = 1;
+    speed = 2;
     invincible = false;
     constructor(rng = Math.random) {
       this.rng = rng;
@@ -106,6 +101,7 @@ namespace Rift {
         pending: {},
         discount: 0,
         echo: 0,
+        rewind: 0,
         x: 397,
         y: 305,
         dead: 0,
@@ -124,10 +120,8 @@ namespace Rift {
     setEnemyCountMultiplier(value: number) {
       const { min, max, step } = config.wave.countMultiplier;
       if (!this.ready || value < min || value > max || !Number.isInteger((value - min) / step)) return false;
-      if (this.enemyCountMultiplier !== value) {
-        this.wave = schedule(this.round, this.rng, value);
-        this.enemyCountMultiplier = value;
-      }
+      if (this.enemyCountMultiplier !== value) this.wave = schedule(this.round, this.rng, value);
+      this.enemyCountOverride = value;
       return true;
     }
     emit(event: GameEvent) {

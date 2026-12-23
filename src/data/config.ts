@@ -58,7 +58,7 @@ namespace Rift {
       damageGrowth: 0.04,
     },
     shopPool: null as string[] | null,
-    shop: { fixed: ['silver', 'gold'], randomSlots: 5, rerollCost: 1 },
+    shop: { fixed: ['silver', 'gold', 'mana'], randomSlots: 5, rerollCost: 1 },
     clearTime: 3,
   };
   export const enemies = {
@@ -128,13 +128,16 @@ namespace Rift {
     }
     return a;
   }
-  export function waveCounts(round: number, countMultiplier: number) {
+  export function stageCountMultiplier(round: number) {
+    return round > 30 ? 1.25 : round > 20 ? 1 : 0.75;
+  }
+  export function waveCounts(round: number, countMultiplier = stageCountMultiplier(round)) {
     const w = config.wave;
     const bosses = round % w.bossEvery === 0 ? 1 : 0;
     const base = Math.round((w.firstCount + w.growth * (round - 1) + bosses) * w.baseMultiplier);
     return { bosses, total: Math.max(bosses, Math.round(base * countMultiplier)) };
   }
-  export function schedule(round: number, rng = Math.random, countMultiplier = 1): Entry[] {
+  export function schedule(round: number, rng = Math.random, countMultiplier = stageCountMultiplier(round)): Entry[] {
     const w = config.wave,
       counts = waveCounts(round, countMultiplier),
       total = counts.total - counts.bosses,

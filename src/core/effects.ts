@@ -15,16 +15,22 @@ namespace Rift {
   };
   export class EffectResolver {
     private queue: { e: Effect; source: Instance }[] = [];
+    private playedDraw = new Set<number>();
     constructor(private g: Game) {}
     reset() {
       this.queue = [];
+      this.playedDraw.clear();
     }
     play(source: Instance) {
       const p = this.g.player,
         def = cards[source.id],
         copies = def.tags.includes('복제') ? 0 : p.echo;
       if (!def.tags.includes('복제')) p.echo = 0;
+      const rewind = p.rewind > 0;
+      if (rewind) p.rewind--;
+      if (def.tags.includes('드로우')) this.playedDraw.add(source.uid);
       for (let i = 0; i <= copies; i++) for (const e of def.use) this.queue.push({ e, source });
+      if (rewind) this.queue.push({ e: { op: 'returnPlayed', n: 1 }, source });
       this.drain();
     }
     private drain() {
@@ -38,6 +44,7 @@ namespace Rift {
       g.rebuild();
     }
     private eligible(c: Instance, filter: string | undefined) {
+      if (filter === 'pure') return cards[c.id].tags.includes('순수 강화');
       return filter === 'money'
         ? cards[c.id].tags.includes('재화')
         : filter === 'active'
@@ -56,17 +63,17 @@ namespace Rift {
       if (e.chance !== undefined && g.rng() >= e.chance) return;
       if (e.if) {
         const yes: Record<string, boolean> = {
-          smallOwned: owned(p).length <= 12,
+          smallOwned: owned(p).length <= 14,
           largeOwned: owned(p).length >= 20,
           rich: p.gold >= 3,
           smallHand: z.hand.length <= 2,
         };
         if (!yes[e.if]) n = e.otherwise || 0;
       }
-      if (e.factor === 'pure') n *= z.hand.filter((c) => cards[c.id].tags.includes('순수 강화')).length;
+      if (e.factor === 'pure') n *= z.hand.filter((c) => this.eligible(c, 'pure')).length;
       if (e.factor === 'money') n *= z.hand.filter((c) => this.eligible(c, 'money')).length;
       if (e.factor === 'playedDraw')
-        n *= z.used.filter((c) => c.uid !== source.uid && cards[c.id].tags.includes('드로우')).length;
+        n *= this.playedDraw.size - Number(this.playedDraw.has(source.uid));
       if (e.cap) n = Math.min(n, e.cap);
       switch (e.op) {
         case 'gold':
@@ -98,6 +105,12 @@ namespace Rift {
           break;
         case 'echo':
           p.echo += n;
+          break;
+        case 'rewind':
+          p.rewind += n;
+          break;
+        case 'returnPlayed':
+          g.move(source, 'used', 'deck');
           break;
         case 'scan':
           for (const c of z.deck.slice(0, n)) {

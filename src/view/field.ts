@@ -176,43 +176,36 @@ namespace Rift {
         }
         for (const s of b.shots) {
           c.save();
-          c.translate(x(s.x), y(s.y));
-          const saw = s.kind === 'saw' || s.kind === 'energySaw',
-            radius = Math.max(2, s.r * unit);
-          if (saw) {
-            c.rotate(this.time * 10);
-            const energy = s.kind === 'energySaw';
-            c.shadowColor = energy ? '#fd6be6' : '#6eeedc';
-            c.shadowBlur = energy ? 9 : 2;
-            c.drawImage(
-              sprite('saw', energy ? 'violet' : 'silver'),
-              -radius,
-              -radius,
-              radius * 2,
-              radius * 2,
-            );
-            if (energy) {
-              c.strokeStyle = '#ff91f0';
-              c.lineWidth = Math.max(1.5, 2 * unit);
-              for (let i = 0; i < 3; i++) {
-                c.beginPath();
-                c.arc(0, 0, radius * 0.95, i * 2.094, i * 2.094 + 1.58);
-                c.stroke();
+          const radius = Math.max(2, s.r * unit), o = s.orbit;
+          if (o) {
+            const trail = clamp(o.spin * s.age, -0.35, 0.35);
+            c.strokeStyle = s.kind === 'laser' ? '#fd65de88' : '#74e5dc88';
+            c.lineWidth = radius;
+            c.beginPath();
+            c.arc(px, py, o.radius * unit, o.angle - trail, o.angle, trail < 0);
+            c.stroke();
+          }
+          if (o && s.kind !== 'bolt') {
+            const start = orbitBeamStart(s, p);
+            c.beginPath();
+            c.moveTo(x(start.x), y(start.y));
+            if (s.kind === 'chain') {
+              for (let i = 1; i < 6; i++) {
+                const jitter = Math.sin(s.age * 32 + i * 7) * 3;
+                c.lineTo(x(start.x + (s.x - start.x) * i / 6 - Math.sin(o.angle) * jitter),
+                  y(start.y + (s.y - start.y) * i / 6 + Math.cos(o.angle) * jitter));
               }
-              c.fillStyle = '#d9fbff';
-              c.fillRect(-2 * unit, -2 * unit, 4 * unit, 4 * unit);
             }
-            if (p.attack.mods.chain) {
-              c.strokeStyle = '#9beeff';
-              c.lineWidth = Math.max(1.5, 2 * unit);
-              c.beginPath();
-              c.moveTo(-radius, radius * 0.35);
-              c.lineTo(0, -radius * 0.55);
-              c.lineTo(-radius * 0.14, radius * 0.4);
-              c.lineTo(radius, -radius * 0.45);
-              c.stroke();
-            }
+            c.lineTo(x(s.x), y(s.y));
+            c.strokeStyle = c.shadowColor = s.kind === 'laser' ? '#fd65de' : '#82eeff';
+            c.shadowBlur = 8;
+            c.lineWidth = 2 * radius;
+            c.stroke();
+            c.strokeStyle = '#fff3ff';
+            c.lineWidth = Math.max(1, radius * 0.5);
+            c.stroke();
           } else {
+            c.translate(x(s.x), y(s.y));
             c.rotate(Math.atan2(Math.sin(s.a) * sy, Math.cos(s.a) * sx));
             c.fillStyle = '#58e4d48a';
             c.fillRect(-radius * 3, -radius * 0.52, radius * 3.5, radius);

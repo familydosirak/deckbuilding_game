@@ -109,11 +109,11 @@ namespace Rift {
       const a = p.attack;
       const rows: [string, string | number][] = [
         ['체력', Math.ceil(p.hp) + ' / ' + a.maxHp],
-        ['이동속도', (a.speed * config.combatPace).toFixed(0)],
+        ['이동속도', (a.speed * config.combatPace * g.speed).toFixed(0)],
         ['공격력', +a.damage.toFixed(1)],
-        ['초당 공격', +(a.rate * config.combatPace).toFixed(2)],
+        ['초당 공격', +(a.rate * config.combatPace * g.speed).toFixed(2)],
         ['사거리', +a.range.toFixed(1)],
-        ['투사체 속도', +(a.shotSpeed * config.combatPace).toFixed(1)],
+        ['투사체 속도', +(a.shotSpeed * config.combatPace * g.speed).toFixed(1)],
         ['넉백 거리', a.knockback],
         ['투사체 크기', +a.size.toFixed(2)],
         ['투사체 수', a.shots],
@@ -149,6 +149,8 @@ namespace Rift {
         p.discount +
         '골드 · 대기 중인 메아리 ' +
         p.echo +
+        '회 · 대기 중인 시간 역행 ' +
+        p.rewind +
         '회</p>';
     } else if (app.modal === 'help') {
       title = '플레이 가이드';

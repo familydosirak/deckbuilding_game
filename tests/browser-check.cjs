@@ -106,7 +106,9 @@ const timeout = setTimeout(() => {
   await send('Page.navigate', { url: pathToFileURL(path.resolve(__dirname, '../index.html')).href });
   for (let i = 0; i < 100 && !(await ev("document.querySelectorAll('.hand-card').length===5")); i++)
     await wait(60);
-  assert.equal(await ev("document.querySelectorAll('.store-card').length"), 7);
+  assert.equal(await ev("document.querySelectorAll('.store-card').length"), 8);
+  assert.ok(await ev("document.querySelector('.store-card[data-card=mana] .price').textContent === '2'"));
+  assert.ok(await ev("document.querySelector('.hand-card[data-card=coin] img').src.endsWith('/copper.png')"));
   assert.equal(await ev("document.querySelectorAll('.hand-card').length"), 5);
   await wait(500);
   await snapshot('desktop');
@@ -137,7 +139,7 @@ const timeout = setTimeout(() => {
   const density = "document.querySelector('#dbg-enemy-count-value').value";
   assert.deepEqual(
     await ev(`(() => { const s = ${slider}; return [s.type, s.min, s.max, s.step, s.value]; })()`),
-    ['range', '0.5', '20', '0.25', '1'],
+    ['range', '0.5', '20', '0.25', '0.75'],
   );
   const track = await ev(`(() => {
     const s = ${slider};
@@ -162,9 +164,9 @@ const timeout = setTimeout(() => {
   await act('close');
   assert.equal(
     await ev(
-      "Array.from(document.querySelectorAll('.store-card')).slice(0,2).map(c=>c.dataset.card).join(',')",
+      "Array.from(document.querySelectorAll('.store-card')).slice(0,3).map(c=>c.dataset.card).join(',')",
     ),
-    'silver,gold',
+    'silver,gold,mana',
   );
   assert.ok(
     await ev(
@@ -195,9 +197,9 @@ const timeout = setTimeout(() => {
   await act('reroll-shop');
   const afterShop = await shopCards();
   assert.equal(await wallet(), beforeGold - 1);
-  assert.equal(afterShop.length, 7);
-  assert.deepEqual(afterShop.slice(0, 2), ['silver', 'gold']);
-  assert.notDeepEqual(afterShop.slice(2), beforeShop.slice(2));
+  assert.equal(afterShop.length, 8);
+  assert.deepEqual(afterShop.slice(0, 3), ['silver', 'gold', 'mana']);
+  assert.notDeepEqual(afterShop.slice(3), beforeShop.slice(3));
   await act('inventory');
   await click('[data-act="tab"][data-zone="used"]');
   assert.ok(await ev("document.querySelectorAll('.catalog-card').length>0"));
@@ -305,7 +307,7 @@ const timeout = setTimeout(() => {
   await click('.result [data-act="reset"]');
   await act('settings');
   await act('debug');
-  assert.equal(await ev(density), '1배 · 72마리');
+  assert.equal(await ev(density), '0.75배 · 54마리');
   await act('reset');
   await act('reset-yes');
   assert.equal(await ev("document.querySelectorAll('.hand-card').length"), 5);

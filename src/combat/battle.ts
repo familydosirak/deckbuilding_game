@@ -25,12 +25,13 @@ namespace Rift {
     age: number;
     pierce: number;
     bounce: number;
-    visited: Map<number, number>;
+    visited: Set<number>;
     returning: boolean;
     root: { id: number; branchesLeft: number };
     depth: number;
     power: number;
-    kind: string;
+    kind: 'bolt' | 'laser' | 'chain';
+    orbit?: { angle: number; radius: number; reach: number; spin: number };
   };
   export type Visual = Point & {
     kind: string;

@@ -2,6 +2,7 @@ namespace Rift {
   export const spriteCache = new Map<string, HTMLCanvasElement>();
   const actorIcons = new Set(['core', 'player', ...Object.keys(enemies)]);
   const themes: Record<string, string[]> = {
+    copper: ['#542a23', '#854731', '#b46845', '#dc9365', '#f9c29a'],
     gold: ['#663126', '#b36729', '#e7a439', '#ffcf57', '#fff1ad'],
     violet: ['#352052', '#693985', '#a366c8', '#d28ef6', '#fde5ff'],
     blue: ['#1d335c', '#36538f', '#5f91ca', '#8acafa', '#def7ff'],
@@ -13,6 +14,7 @@ namespace Rift {
   export function palette(id: string) {
     const c = cards[id];
     if (!c) return 'violet';
+    if (c.icon === 'copper') return 'copper';
     if (c.icon === 'coins' || c.icon === 'chest') return 'gold';
     if (c.icon === 'silver' || c.icon === 'sword' || c.icon === 'tools' || c.icon === 'saw') return 'silver';
     if (c.icon === 'flame' || c.icon === 'heart' || c.icon === 'blast') return 'red';
@@ -24,6 +26,7 @@ namespace Rift {
     return 'violet';
   }
   const textureNames = [
+    'copper',
     'coins',
     'silver',
     'crystal',

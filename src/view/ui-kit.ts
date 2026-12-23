@@ -82,6 +82,7 @@ namespace Rift {
     return palette(c.id);
   }
   const colors: Record<string, string> = {
+    copper: '#d68c64',
     gold: '#e9b75f',
     silver: '#adc5e4',
     blue: '#86b8ed',

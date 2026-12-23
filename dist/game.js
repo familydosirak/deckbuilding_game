@@ -58,7 +58,7 @@ var Rift;
             damageGrowth: 0.04,
         },
         shopPool: null,
-        shop: { fixed: ['silver', 'gold'], randomSlots: 5, rerollCost: 1 },
+        shop: { fixed: ['silver', 'gold', 'mana'], randomSlots: 5, rerollCost: 1 },
         clearTime: 3,
     };
     Rift.enemies = {
@@ -127,14 +127,18 @@ var Rift;
         return a;
     }
     Rift.shuffled = shuffled;
-    function waveCounts(round, countMultiplier) {
+    function stageCountMultiplier(round) {
+        return round > 30 ? 1.25 : round > 20 ? 1 : 0.75;
+    }
+    Rift.stageCountMultiplier = stageCountMultiplier;
+    function waveCounts(round, countMultiplier = stageCountMultiplier(round)) {
         const w = Rift.config.wave;
         const bosses = round % w.bossEvery === 0 ? 1 : 0;
         const base = Math.round((w.firstCount + w.growth * (round - 1) + bosses) * w.baseMultiplier);
         return { bosses, total: Math.max(bosses, Math.round(base * countMultiplier)) };
     }
     Rift.waveCounts = waveCounts;
-    function schedule(round, rng = Math.random, countMultiplier = 1) {
+    function schedule(round, rng = Math.random, countMultiplier = stageCountMultiplier(round)) {
         const w = Rift.config.wave, counts = waveCounts(round, countMultiplier), total = counts.total - counts.bosses, types = [];
         const band = Rift.waveBands.filter((b) => b.from <= round).slice(-1)[0];
         for (const [type, weight] of Object.entries(band.weights))
@@ -185,7 +189,7 @@ var Rift;
         poison: '중독',
         ice: '둔화',
         laser: '레이저',
-        saw: '톱날',
+        saw: '회전',
         chain: '연쇄 번개',
         damagePct: '공격력',
     };
@@ -213,12 +217,12 @@ var Rift;
             tags: [...tags, use.length ? '사용 효과' : '순수 강화'],
             passive,
             weight: 1,
-            sale: category !== '시작',
+            sale: cost > 0,
             stack: 'add',
         };
     }
-    add('coin', '동전', 0, '시작', 'coins', '골드 +1', [e('gold')], {}, ['재화']);
-    add('mana', '기본 마력', 0, '시작', 'crystal', '', [], { damage: 10 });
+    add('coin', '동전', 0, '시작', 'copper', '골드 +1', [e('gold')], {}, ['재화']);
+    add('mana', '기본 마력', 2, '시작', 'crystal', '', [], { damage: 10 });
     add('silver', '은화', 3, '경제', 'silver', '골드 +2', [e('gold', 2)], {}, ['재화']);
     add('gold', '금화', 6, '경제', 'coins', '골드 +3', [e('gold', 3)], {}, ['재화']);
     const hand = '손패 조작', deck = '덱 탐색', rec = '회수', rem = '덱 압축', next = '예약', cond = '조건부', amp = '전투 강화', stat = '능력 강화', mod = '공격 변형';
@@ -244,7 +248,7 @@ var Rift;
         e('gold'),
     ], {}, ['재화']);
     add('record', '기록의 서', 4, deck, 'book', '덱 위 3장 중 1장 버리기', [pick('deck', 'discard', 1, 'all', 3)], { damage: 15 });
-    add('reverse', '시간 역행', 3, deck, 'clock', '손패 1장을 덱 맨 위로', [pick('hand', 'deck')], {
+    add('reverse', '시간 역행', 3, deck, 'clock', '다음에 사용하는 카드는 효과 처리 후 덱 맨 위로', [e('rewind')], {
         ratePct: 0.1,
     });
     add('detect', '마력 탐지', 5, deck, 'lens', '덱의 사용 효과 카드 1장을 손패로', [
@@ -265,10 +269,10 @@ var Rift;
         e('draw'),
     ]);
     add('regain', '재생', 5, rec, 'leaf', '버린 재화 1장을 손패로 · 골드 +1', [pick('discard', 'hand', 1, 'money'), e('gold')], {}, ['재화']);
-    add('invest', '미래의 투자', 4, rec, 'coins', '이번 라운드 구매한 버린 카드 1장을 덱 맨 위로', [pick('discard', 'deck', 1, 'bought')], { damage: 10 });
+    add('invest', '미래의 투자', 4, rec, 'coins', '골드 +1 · 이번 라운드 구매한 버린 카드 1장을 덱 맨 위로', [e('gold'), pick('discard', 'deck', 1, 'bought')], { damage: 10 }, ['재화']);
     add('purify', '정화', 4, rem, 'spark', '손패 1장 영구 제거', [pick('hand', 'remove')]);
     add('forget', '망각', 4, rem, 'eye', '버린 더미 1장 영구 제거', [pick('discard', 'remove')]);
-    add('sacrifice', '희생', 3, rem, 'flame', '손패 1장 영구 제거 · 골드 +2', [pick('hand', 'remove'), e('gold', 2)], {}, ['재화']);
+    add('sacrifice', '희생', 3, rem, 'flame', '손패의 순수 강화 카드 1장 영구 제거 · 골드 +2', [pick('hand', 'remove', 1, 'pure'), e('gold', 2)], {}, ['재화']);
     add('alchemy', '연금술', 5, rem, 'potion', '손패 1장 제거 · 그 가격 +1골드 이하인 상점 카드 1장 무료 구매', [
         pick('hand', 'alchemy'),
     ]);
@@ -299,7 +303,7 @@ var Rift;
     add('insight', '학자의 통찰', 4, cond, 'book', '사용한 다른 드로우 카드당 1장 드로우 (최대 3장)', [
         e('draw', 1, { factor: 'playedDraw', cap: 3 }),
     ]);
-    add('minimal', '무소유', 4, cond, 'leaf', '보유 카드 12장 이하 골드 +3, 초과 시 +1', [e('gold', 3, { if: 'smallOwned', otherwise: 1 })], {}, ['재화']);
+    add('minimal', '무소유', 4, cond, 'leaf', '보유 카드 14장 이하 골드 +3, 초과 시 +1', [e('gold', 3, { if: 'smallOwned', otherwise: 1 })], {}, ['재화']);
     add('collector', '수집가', 5, cond, 'chest', '보유 카드 20장 이상 골드 +4, 미만 시 +2', [e('gold', 4, { if: 'largeOwned', otherwise: 2 })], {}, ['재화']);
     add('tactics', '전술 교본', 4, cond, 'book', '손패의 순수 강화 카드당 이번 웨이브 공격력 +10%', [e('buff', 0.1, { key: 'damagePct', factor: 'pure' })], { damage: 10 });
     add('capital', '자본력', 5, cond, 'coins', '3골드 이상 보유 시 2장 드로우', [e('draw', 2, { if: 'rich' })]);
@@ -368,7 +372,7 @@ var Rift;
         poison: '장당 중독 피해 증가',
         ice: '장당 둔화 강도 증가',
         laser: '레이저로 변형 · 장당 광선 피해 증가',
-        saw: '회전 톱날로 변형 · 장당 크기 증가',
+        saw: '모든 공격과 분열탄이 캐릭터 주위를 회전 · 중첩 시 회전 속도 증가',
         chain: '연쇄 번개로 변형 · 장당 연쇄 대상 증가',
     };
 })(Rift || (Rift = {}));
@@ -392,16 +396,7 @@ var Rift;
         for (const [k, v] of Object.entries(p.temp))
             m[k] = (m[k] || 0) + v;
         const v = (k) => m[k] || 0, b = Rift.config.base;
-        const form = [
-            '기본 투사체',
-            '레이저',
-            '회전 톱날',
-            '에너지 톱날',
-            '연쇄 번개',
-            '연쇄 광선',
-            '전격 톱날',
-            '연쇄 에너지 톱날',
-        ][Number(!!m.laser) + 2 * Number(!!m.saw) + 4 * Number(!!m.chain)];
+        const form = m.laser ? (m.chain ? '연쇄 광선' : '레이저') : m.chain ? '연쇄 번개' : '투사체';
         return {
             ...b,
             damage: (b.damage + v('damage') + p.gold * v('damagePerGold')) * (1 + v('damagePct')),
@@ -416,20 +411,22 @@ var Rift;
             crit: Math.min(Rift.config.caps.crit, b.crit + v('crit')),
             resist: Math.min(Rift.config.caps.resist, b.resist + v('resist')),
             regen: b.regen + v('regen'),
-            form,
+            form: m.saw ? '회전 ' + form : form === '투사체' ? '기본 투사체' : form,
             held,
             mods: m,
         };
     }
     Rift.buildAttack = buildAttack;
     class Game {
+        get enemyCountMultiplier() {
+            return this.enemyCountOverride ?? Rift.stageCountMultiplier(this.round);
+        }
         constructor(rng = Math.random) {
             this.phase = 'prep';
             this.round = 1;
             this.core = Rift.config.coreHp;
             this.shop = [];
             this.wave = [];
-            this.enemyCountMultiplier = 1;
             this.uid = 0;
             this.choice = null;
             this.resolving = false;
@@ -437,7 +434,7 @@ var Rift;
             this.outcome = { kills: 0, coreDamage: 0 };
             this.timer = 0;
             this.roundCore = Rift.config.coreHp;
-            this.speed = 1;
+            this.speed = 2;
             this.invincible = false;
             this.rng = rng;
             this.player = {
@@ -448,6 +445,7 @@ var Rift;
                 pending: {},
                 discount: 0,
                 echo: 0,
+                rewind: 0,
                 x: 397,
                 y: 305,
                 dead: 0,
@@ -468,10 +466,9 @@ var Rift;
             const { min, max, step } = Rift.config.wave.countMultiplier;
             if (!this.ready || value < min || value > max || !Number.isInteger((value - min) / step))
                 return false;
-            if (this.enemyCountMultiplier !== value) {
+            if (this.enemyCountMultiplier !== value)
                 this.wave = Rift.schedule(this.round, this.rng, value);
-                this.enemyCountMultiplier = value;
-            }
+            this.enemyCountOverride = value;
             return true;
         }
         emit(event) {
@@ -661,17 +658,26 @@ var Rift;
         constructor(g) {
             this.g = g;
             this.queue = [];
+            this.playedDraw = new Set();
         }
         reset() {
             this.queue = [];
+            this.playedDraw.clear();
         }
         play(source) {
             const p = this.g.player, def = Rift.cards[source.id], copies = def.tags.includes('복제') ? 0 : p.echo;
             if (!def.tags.includes('복제'))
                 p.echo = 0;
+            const rewind = p.rewind > 0;
+            if (rewind)
+                p.rewind--;
+            if (def.tags.includes('드로우'))
+                this.playedDraw.add(source.uid);
             for (let i = 0; i <= copies; i++)
                 for (const e of def.use)
                     this.queue.push({ e, source });
+            if (rewind)
+                this.queue.push({ e: { op: 'returnPlayed', n: 1 }, source });
             this.drain();
         }
         drain() {
@@ -685,6 +691,8 @@ var Rift;
             g.rebuild();
         }
         eligible(c, filter) {
+            if (filter === 'pure')
+                return Rift.cards[c.id].tags.includes('순수 강화');
             return filter === 'money'
                 ? Rift.cards[c.id].tags.includes('재화')
                 : filter === 'active'
@@ -702,7 +710,7 @@ var Rift;
                 return;
             if (e.if) {
                 const yes = {
-                    smallOwned: Rift.owned(p).length <= 12,
+                    smallOwned: Rift.owned(p).length <= 14,
                     largeOwned: Rift.owned(p).length >= 20,
                     rich: p.gold >= 3,
                     smallHand: z.hand.length <= 2,
@@ -711,11 +719,11 @@ var Rift;
                     n = e.otherwise || 0;
             }
             if (e.factor === 'pure')
-                n *= z.hand.filter((c) => Rift.cards[c.id].tags.includes('순수 강화')).length;
+                n *= z.hand.filter((c) => this.eligible(c, 'pure')).length;
             if (e.factor === 'money')
                 n *= z.hand.filter((c) => this.eligible(c, 'money')).length;
             if (e.factor === 'playedDraw')
-                n *= z.used.filter((c) => c.uid !== source.uid && Rift.cards[c.id].tags.includes('드로우')).length;
+                n *= this.playedDraw.size - Number(this.playedDraw.has(source.uid));
             if (e.cap)
                 n = Math.min(n, e.cap);
             switch (e.op) {
@@ -749,6 +757,12 @@ var Rift;
                     break;
                 case 'echo':
                     p.echo += n;
+                    break;
+                case 'rewind':
+                    p.rewind += n;
+                    break;
+                case 'returnPlayed':
+                    g.move(source, 'used', 'deck');
                     break;
                 case 'scan':
                     for (const c of z.deck.slice(0, n)) {
@@ -1160,6 +1174,14 @@ var Rift;
         const diff = Math.atan2(Math.sin(to - from), Math.cos(to - from));
         return from + Rift.clamp(diff, -limit, limit);
     }
+    // Orbiting rays sweep a segment. Split rays grow out of their impact point.
+    function orbitBeamStart(s, p) {
+        if (!s.depth)
+            return p;
+        const o = s.orbit, length = Math.min(o.radius, s.v * s.age, 50);
+        return { x: s.x - length * Math.cos(o.angle), y: s.y - length * Math.sin(o.angle) };
+    }
+    Rift.orbitBeamStart = orbitBeamStart;
     class Weapon {
         constructor(b) {
             this.b = b;
@@ -1174,12 +1196,15 @@ var Rift;
             for (let i = 0; i < count; i++) {
                 const ang = m.radial ? axis + (i * Math.PI * 2) / count : axis + (i - (count - 1) / 2) * 0.105;
                 const s = this.shot(p, ang, root, 0, 1);
-                if (s)
-                    this.launch(s);
+                if (!s)
+                    break;
+                if (m.saw)
+                    this.orbit(s, ang, Rift.dist(p, target), 1);
+                this.launch(s);
             }
         }
         launch(s) {
-            if (s.kind === 'laser' || s.kind === 'chain')
+            if (!s.orbit && s.kind !== 'bolt')
                 this.ray(s);
             else
                 this.b.shots.push(s);
@@ -1192,24 +1217,65 @@ var Rift;
                 x: pos.x,
                 y: pos.y,
                 a: angle,
-                v: a.shotSpeed * (m.saw ? 0.63 : 1),
-                r: a.size + (m.saw ? 7 + 3 * m.saw : 0),
+                v: a.shotSpeed,
+                r: a.size,
                 age: 0,
                 life: Math.max(0.65, a.range / a.shotSpeed) * (1.8 + (m.bounce || 0) * 1.8 + (m.back ? 2 : 0)),
-                pierce: (m.pierce || 0) + (m.saw ? 2 : 0),
+                pierce: m.pierce || 0,
                 bounce: m.bounce || 0,
-                visited: new Map(),
+                visited: new Set(),
                 returning: false,
                 root,
                 depth,
                 power,
-                kind: m.saw ? (m.laser ? 'energySaw' : 'saw') : m.laser ? 'laser' : m.chain ? 'chain' : 'bolt',
+                kind: m.laser ? 'laser' : m.chain ? 'chain' : 'bolt',
             };
+        }
+        orbit(s, angle, reach, direction) {
+            const p = this.b.g.player, a = this.a;
+            reach = Rift.clamp(reach, Math.min(24, a.range), a.range);
+            const radius = Rift.dist(s, p);
+            const spin = direction * s.v * (1 + 0.25 * (a.mods.saw - 1)) / Math.max(40, reach);
+            // Lead the expanding arc so its tip reaches the initial target direction.
+            s.orbit = { radius, reach, spin, angle: s.depth ? aim(p, s) : angle - spin * reach / s.v };
+            s.life = Math.abs(reach - radius) / s.v + 2 * Math.PI / Math.abs(spin);
+        }
+        moveOrbit(s, dt) {
+            const p = this.b.g.player, o = s.orbit;
+            const reach = s.returning ? 0 : o.reach;
+            o.radius += Rift.clamp(reach - o.radius, -s.v * dt, s.v * dt);
+            o.angle += o.spin * dt;
+            const x = p.x + Math.cos(o.angle) * o.radius, y = p.y + Math.sin(o.angle) * o.radius;
+            s.a = Math.atan2(y - s.y, x - s.x);
+            s.x = x;
+            s.y = y;
+            if (s.returning && o.radius < 8)
+                s.life = 0;
+        }
+        firstHit(s) {
+            const b = this.b;
+            if (!s.orbit || s.kind === 'bolt')
+                return b.grid.near(s, s.r + 22).find(t => !s.visited.has(t.id) && Rift.dist(s, t) <= s.r + t.r);
+            const start = orbitBeamStart(s, b.g.player), length = Rift.dist(start, s);
+            const mid = { x: (start.x + s.x) / 2, y: (start.y + s.y) / 2 };
+            const dx = (s.x - start.x) / (length || 1), dy = (s.y - start.y) / (length || 1);
+            let first, nearest = Infinity;
+            for (const t of b.grid.near(mid, length / 2 + s.r + 22)) {
+                if (s.visited.has(t.id))
+                    continue;
+                const along = Rift.clamp((t.x - start.x) * dx + (t.y - start.y) * dy, 0, length);
+                const separation = Math.hypot(t.x - start.x - dx * along, t.y - start.y - dy * along);
+                if (separation <= t.r + s.r && along < nearest) {
+                    nearest = along;
+                    first = t;
+                }
+            }
+            return first;
         }
         ray(s) {
             const b = this.b, a = this.a, m = a.mods;
             let budget = a.range * (1 + 0.12 * (m.shotSpeedPct || 0)) * (1.25 + (m.bounce || 0) + (m.back ? 0.8 : 0));
-            const hit = new Set(s.visited.keys());
+            const hit = s.visited;
             let traveled = 0, last = { x: s.x, y: s.y };
             const color = m.laser ? '#fd65de' : '#82eeff';
             const trace = () => {
@@ -1279,26 +1345,34 @@ var Rift;
                 s.age += dt;
                 if (s.life <= 0)
                     continue;
-                if (m.back && !s.returning && s.age > (a.range / s.v) * 0.74) {
+                if (m.back && !s.returning && (s.orbit ? s.age > s.life : s.age > (a.range / s.v) * 0.74)) {
                     s.returning = true;
                     s.visited.clear();
                 }
-                if (s.returning) {
+                if (s.returning && !s.orbit) {
                     s.a = aim(s, p);
                     if (Rift.dist(s, p) < 10) {
                         s.life = 0;
                         continue;
                     }
                 }
-                else if (m.home) {
-                    const target = b.grid.closest(s, a.range * 0.75, new Set(s.visited.keys()));
-                    if (target)
+                else if (m.home && !s.returning) {
+                    const target = b.grid.closest(s, a.range * 0.75, s.visited);
+                    if (target && s.orbit)
+                        s.orbit.reach = Math.min(a.range, Rift.dist(p, target));
+                    else if (target)
                         s.a = turn(s.a, aim(s, target), dt * (2.5 + 2 * m.home));
                 }
-                const d = s.v * dt, slices = Math.max(1, Math.ceil(d / (s.r + 6)));
+                const d = s.v * dt, arc = s.orbit ? Math.abs(s.orbit.spin) * Math.max(s.orbit.radius, s.orbit.reach) * dt : 0, slices = Math.max(1, Math.ceil((d + arc) / (s.r + 6)));
                 for (let j = 0; j < slices && s.life > 0; j++) {
-                    s.x += (Math.cos(s.a) * d) / slices;
-                    s.y += (Math.sin(s.a) * d) / slices;
+                    if (s.orbit)
+                        this.moveOrbit(s, dt / slices);
+                    else {
+                        s.x += (Math.cos(s.a) * d) / slices;
+                        s.y += (Math.sin(s.a) * d) / slices;
+                    }
+                    if (s.life <= 0)
+                        break;
                     if (s.x <= 0 || s.x >= 1000 || s.y <= 0 || s.y >= 500) {
                         if (s.bounce > 0) {
                             s.bounce--;
@@ -1308,6 +1382,11 @@ var Rift;
                                 s.a = -s.a;
                             s.x = Rift.clamp(s.x, 1, 999);
                             s.y = Rift.clamp(s.y, 1, 499);
+                            if (s.orbit) {
+                                s.orbit.spin *= -1;
+                                s.orbit.angle = aim(p, s);
+                                s.orbit.radius = s.orbit.reach = Rift.dist(p, s);
+                            }
                             s.visited.clear();
                         }
                         else if (m.back && !s.returning) {
@@ -1320,14 +1399,12 @@ var Rift;
                             break;
                         }
                     }
-                    for (const t of b.grid.near(s, s.r + 22)) {
-                        const prev = s.visited.get(t.id);
-                        if (Rift.dist(s, t) > t.r + s.r || (prev !== undefined && (!m.saw || s.age - prev < 0.22)))
-                            continue;
-                        s.visited.set(t.id, s.age);
+                    const t = this.firstHit(s);
+                    if (t) {
+                        s.visited.add(t.id);
+                        if (s.orbit && s.kind !== 'bolt')
+                            b.visual(s.kind === 'laser' ? 'beam' : 'arc', orbitBeamStart(s, p), s.kind === 'laser' ? '#fd65de' : '#82eeff', s.r, 0.12, { x2: t.x, y2: t.y });
                         this.impact(s, t);
-                        if (m.saw)
-                            s.v = Math.max(a.shotSpeed * 0.12, s.v * 0.52);
                         if (s.pierce-- <= 0) {
                             if (m.back && !s.returning) {
                                 s.returning = true;
@@ -1337,7 +1414,6 @@ var Rift;
                             else
                                 s.life = 0;
                         }
-                        break;
                     }
                 }
             }
@@ -1357,7 +1433,6 @@ var Rift;
             const crit = b.g.rng() < a.crit, power = a.damage *
                 s.power *
                 (m.laser ? 1 + 0.2 * m.laser : 1) *
-                (m.saw ? 0.78 : 1) *
                 (s.returning ? 1 + 0.15 * (m.back || 0) : 1) *
                 (crit ? a.critDamage : 1);
             b.damage(t, power, crit);
@@ -1398,7 +1473,12 @@ var Rift;
                         break;
                     if (target)
                         targeted.add(target.id);
-                    child.visited.set(t.id, 0);
+                    child.visited.add(t.id);
+                    if (s.orbit) {
+                        const spread = i - (count - 1) / 2;
+                        const reach = target ? Rift.dist(b.g.player, target) : Rift.dist(b.g.player, t) + spread * 32;
+                        this.orbit(child, angle, reach, i % 2 ? -1 : 1);
+                    }
                     s.root.branchesLeft--;
                     this.launch(child);
                 }
@@ -1412,6 +1492,7 @@ var Rift;
     Rift.spriteCache = new Map();
     const actorIcons = new Set(['core', 'player', ...Object.keys(Rift.enemies)]);
     const themes = {
+        copper: ['#542a23', '#854731', '#b46845', '#dc9365', '#f9c29a'],
         gold: ['#663126', '#b36729', '#e7a439', '#ffcf57', '#fff1ad'],
         violet: ['#352052', '#693985', '#a366c8', '#d28ef6', '#fde5ff'],
         blue: ['#1d335c', '#36538f', '#5f91ca', '#8acafa', '#def7ff'],
@@ -1424,6 +1505,8 @@ var Rift;
         const c = Rift.cards[id];
         if (!c)
             return 'violet';
+        if (c.icon === 'copper')
+            return 'copper';
         if (c.icon === 'coins' || c.icon === 'chest')
             return 'gold';
         if (c.icon === 'silver' || c.icon === 'sword' || c.icon === 'tools' || c.icon === 'saw')
@@ -1440,6 +1523,7 @@ var Rift;
     }
     Rift.palette = palette;
     const textureNames = [
+        'copper',
         'coins',
         'silver',
         'crystal',
@@ -1692,37 +1776,36 @@ var Rift;
                 }
                 for (const s of b.shots) {
                     c.save();
-                    c.translate(x(s.x), y(s.y));
-                    const saw = s.kind === 'saw' || s.kind === 'energySaw', radius = Math.max(2, s.r * unit);
-                    if (saw) {
-                        c.rotate(this.time * 10);
-                        const energy = s.kind === 'energySaw';
-                        c.shadowColor = energy ? '#fd6be6' : '#6eeedc';
-                        c.shadowBlur = energy ? 9 : 2;
-                        c.drawImage(Rift.sprite('saw', energy ? 'violet' : 'silver'), -radius, -radius, radius * 2, radius * 2);
-                        if (energy) {
-                            c.strokeStyle = '#ff91f0';
-                            c.lineWidth = Math.max(1.5, 2 * unit);
-                            for (let i = 0; i < 3; i++) {
-                                c.beginPath();
-                                c.arc(0, 0, radius * 0.95, i * 2.094, i * 2.094 + 1.58);
-                                c.stroke();
+                    const radius = Math.max(2, s.r * unit), o = s.orbit;
+                    if (o) {
+                        const trail = Rift.clamp(o.spin * s.age, -0.35, 0.35);
+                        c.strokeStyle = s.kind === 'laser' ? '#fd65de88' : '#74e5dc88';
+                        c.lineWidth = radius;
+                        c.beginPath();
+                        c.arc(px, py, o.radius * unit, o.angle - trail, o.angle, trail < 0);
+                        c.stroke();
+                    }
+                    if (o && s.kind !== 'bolt') {
+                        const start = Rift.orbitBeamStart(s, p);
+                        c.beginPath();
+                        c.moveTo(x(start.x), y(start.y));
+                        if (s.kind === 'chain') {
+                            for (let i = 1; i < 6; i++) {
+                                const jitter = Math.sin(s.age * 32 + i * 7) * 3;
+                                c.lineTo(x(start.x + (s.x - start.x) * i / 6 - Math.sin(o.angle) * jitter), y(start.y + (s.y - start.y) * i / 6 + Math.cos(o.angle) * jitter));
                             }
-                            c.fillStyle = '#d9fbff';
-                            c.fillRect(-2 * unit, -2 * unit, 4 * unit, 4 * unit);
                         }
-                        if (p.attack.mods.chain) {
-                            c.strokeStyle = '#9beeff';
-                            c.lineWidth = Math.max(1.5, 2 * unit);
-                            c.beginPath();
-                            c.moveTo(-radius, radius * 0.35);
-                            c.lineTo(0, -radius * 0.55);
-                            c.lineTo(-radius * 0.14, radius * 0.4);
-                            c.lineTo(radius, -radius * 0.45);
-                            c.stroke();
-                        }
+                        c.lineTo(x(s.x), y(s.y));
+                        c.strokeStyle = c.shadowColor = s.kind === 'laser' ? '#fd65de' : '#82eeff';
+                        c.shadowBlur = 8;
+                        c.lineWidth = 2 * radius;
+                        c.stroke();
+                        c.strokeStyle = '#fff3ff';
+                        c.lineWidth = Math.max(1, radius * 0.5);
+                        c.stroke();
                     }
                     else {
+                        c.translate(x(s.x), y(s.y));
                         c.rotate(Math.atan2(Math.sin(s.a) * sy, Math.cos(s.a) * sx));
                         c.fillStyle = '#58e4d48a';
                         c.fillRect(-radius * 3, -radius * 0.52, radius * 3.5, radius);
@@ -1875,6 +1958,7 @@ var Rift;
     }
     Rift.cardColor = cardColor;
     const colors = {
+        copper: '#d68c64',
         gold: '#e9b75f',
         silver: '#adc5e4',
         blue: '#86b8ed',
@@ -2761,11 +2845,11 @@ var Rift;
             const a = p.attack;
             const rows = [
                 ['체력', Math.ceil(p.hp) + ' / ' + a.maxHp],
-                ['이동속도', (a.speed * Rift.config.combatPace).toFixed(0)],
+                ['이동속도', (a.speed * Rift.config.combatPace * g.speed).toFixed(0)],
                 ['공격력', +a.damage.toFixed(1)],
-                ['초당 공격', +(a.rate * Rift.config.combatPace).toFixed(2)],
+                ['초당 공격', +(a.rate * Rift.config.combatPace * g.speed).toFixed(2)],
                 ['사거리', +a.range.toFixed(1)],
-                ['투사체 속도', +(a.shotSpeed * Rift.config.combatPace).toFixed(1)],
+                ['투사체 속도', +(a.shotSpeed * Rift.config.combatPace * g.speed).toFixed(1)],
                 ['넉백 거리', a.knockback],
                 ['투사체 크기', +a.size.toFixed(2)],
                 ['투사체 수', a.shots],
@@ -2800,6 +2884,8 @@ var Rift;
                     p.discount +
                     '골드 · 대기 중인 메아리 ' +
                     p.echo +
+                    '회 · 대기 중인 시간 역행 ' +
+                    p.rewind +
                     '회</p>';
         }
         else if (app.modal === 'help') {

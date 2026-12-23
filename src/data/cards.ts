@@ -55,7 +55,7 @@ namespace Rift {
     poison: '중독',
     ice: '둔화',
     laser: '레이저',
-    saw: '톱날',
+    saw: '회전',
     chain: '연쇄 번개',
     damagePct: '공격력',
   };
@@ -93,12 +93,12 @@ namespace Rift {
       tags: [...tags, use.length ? '사용 효과' : '순수 강화'],
       passive,
       weight: 1,
-      sale: category !== '시작',
+      sale: cost > 0,
       stack: 'add',
     };
   }
-  add('coin', '동전', 0, '시작', 'coins', '골드 +1', [e('gold')], {}, ['재화']);
-  add('mana', '기본 마력', 0, '시작', 'crystal', '', [], { damage: 10 });
+  add('coin', '동전', 0, '시작', 'copper', '골드 +1', [e('gold')], {}, ['재화']);
+  add('mana', '기본 마력', 2, '시작', 'crystal', '', [], { damage: 10 });
   add('silver', '은화', 3, '경제', 'silver', '골드 +2', [e('gold', 2)], {}, ['재화']);
   add('gold', '금화', 6, '경제', 'coins', '골드 +3', [e('gold', 3)], {}, ['재화']);
   const hand = '손패 조작',
@@ -168,7 +168,7 @@ namespace Rift {
     [pick('deck', 'discard', 1, 'all', 3)],
     { damage: 15 },
   );
-  add('reverse', '시간 역행', 3, deck, 'clock', '손패 1장을 덱 맨 위로', [pick('hand', 'deck')], {
+  add('reverse', '시간 역행', 3, deck, 'clock', '다음에 사용하는 카드는 효과 처리 후 덱 맨 위로', [e('rewind')], {
     ratePct: 0.1,
   });
   add('detect', '마력 탐지', 5, deck, 'lens', '덱의 사용 효과 카드 1장을 손패로', [
@@ -214,9 +214,10 @@ namespace Rift {
     4,
     rec,
     'coins',
-    '이번 라운드 구매한 버린 카드 1장을 덱 맨 위로',
-    [pick('discard', 'deck', 1, 'bought')],
+    '골드 +1 · 이번 라운드 구매한 버린 카드 1장을 덱 맨 위로',
+    [e('gold'), pick('discard', 'deck', 1, 'bought')],
     { damage: 10 },
+    ['재화'],
   );
   add('purify', '정화', 4, rem, 'spark', '손패 1장 영구 제거', [pick('hand', 'remove')]);
   add('forget', '망각', 4, rem, 'eye', '버린 더미 1장 영구 제거', [pick('discard', 'remove')]);
@@ -226,8 +227,8 @@ namespace Rift {
     3,
     rem,
     'flame',
-    '손패 1장 영구 제거 · 골드 +2',
-    [pick('hand', 'remove'), e('gold', 2)],
+    '손패의 순수 강화 카드 1장 영구 제거 · 골드 +2',
+    [pick('hand', 'remove', 1, 'pure'), e('gold', 2)],
     {},
     ['재화'],
   );
@@ -307,7 +308,7 @@ namespace Rift {
     4,
     cond,
     'leaf',
-    '보유 카드 12장 이하 골드 +3, 초과 시 +1',
+    '보유 카드 14장 이하 골드 +3, 초과 시 +1',
     [e('gold', 3, { if: 'smallOwned', otherwise: 1 })],
     {},
     ['재화'],
@@ -436,7 +437,7 @@ namespace Rift {
     poison: '장당 중독 피해 증가',
     ice: '장당 둔화 강도 증가',
     laser: '레이저로 변형 · 장당 광선 피해 증가',
-    saw: '회전 톱날로 변형 · 장당 크기 증가',
+    saw: '모든 공격과 분열탄이 캐릭터 주위를 회전 · 중첩 시 회전 속도 증가',
     chain: '연쇄 번개로 변형 · 장당 연쇄 대상 증가',
   };
 }
