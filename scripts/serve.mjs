@@ -39,4 +39,4 @@ http
     res.setHeader('Cache-Control', 'no-cache');
     fs.createReadStream(file).pipe(res);
   })
-  .listen(port, host, () => console.log('Deckbuilding Game · http://' + host + ':' + port));
+  .listen(port, host, () => console.log('NEON BASTION · http://' + host + ':' + port));

@@ -1,11 +1,11 @@
 <<<<<<< HEAD
-# Deckbuilding Game · 덱빌딩 게임
+# NEON BASTION · 네온 바스티온
 
 손패의 동전으로 다음 웨이브의 화력을 살지, 다음 라운드의 구매력을 키울지 결정하는 싱글플레이 덱빌딩 디펜스입니다. 중앙 코어를 40라운드까지 지키면 승리합니다.
 
 ## 실행
 
-GitHub Pages 배포가 완료되면 브라우저에서 바로 플레이할 수 있습니다. [Deckbuilding Game 플레이](https://familydosirak.github.io/deckbuilding_game/)
+GitHub Pages 배포가 완료되면 브라우저에서 바로 플레이할 수 있습니다. [NEON BASTION 플레이](https://familydosirak.github.io/neon-bastion/)
 
 **폴더 안의 `index.html`을 Chrome 또는 Edge로 여세요.** 빌드된 `dist/game.js`와 그래픽 리소스를 포함하므로 인터넷 연결이나 패키지 설치 없이 플레이할 수 있습니다. 파일을 옮길 때는 프로젝트 폴더를 함께 옮기세요. 페이지를 새로 열면 새 게임이 시작됩니다.
 
