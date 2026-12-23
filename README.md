@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # NEON BASTION · 네온 바스티온
 
 손패의 동전으로 다음 웨이브의 화력을 살지, 다음 라운드의 구매력을 키울지 결정하는 싱글플레이 덱빌딩 디펜스입니다. 중앙 코어를 40라운드까지 지키면 승리합니다.
@@ -185,3 +186,7 @@ Use case: original production-ready 2D videogame sprite atlas with exactly 8 iso
 Use case: stylized-concept. Asset type: one game inventory sprite atlas, 6 columns by 4 rows, exactly 24 isolated RPG item icons on a perfectly solid pure black #000000 background. Landscape 3:2 image ratio. Strict regular grid, equal square cells, one icon precisely centered in each cell, same scale, occupying inner 72% of cell with generous empty black margins, no grid lines or borders, no writing or letters. Premium vivid hand-crafted jewel-tone 16-bit pixel art, each item built from crisp stepped 32x32 pixel clusters scaled up nearest-neighbor. Three-quarter view, deep colorful shadowed facets, little bright angular specular highlights on metal, recognizable clear RPG inventory silhouettes. No blur or glow outside silhouettes. Read LEFT TO RIGHT. Row 1: [1 stack of shiny golden coins with one standing tilted coin, 2 stack of shiny silver coins, 3 large tall violet faceted magic crystal with two small violet shards, 4 ornate closed cobalt-blue spellbook with silver clasp and leather strap, 5 circular swirling green magical vortex, 6 ornate diagonal silver sword with blue hilt and gold crossguard]. Row 2: [1 magical gold ring with bright cyan jewel, 2 golden lightning bolt, 3 teal and silver shield with engraved central diamond, 4 purple magnifying glass, 5 purple mystical pink eye amulet, 6 bronze pocket watch with golden rim]. Row 3: [1 gold-trimmed wooden treasure chest, 2 round glass potion flask filled with bright lime liquid, 3 bright orange flame, 4 six-pronged icy blue snow crystal, 5 fuchsia and violet laser emitter with a short pink ray, 6 circular silver saw blade with violet hub]. Row 4: [1 three cyan arrowhead projectiles pointing up and right, 2 bright mint feathered wing, 3 gleaming red pixel heart, 4 crossed wrench and screwdriver, 5 two circling green exchange arrows, 6 bright orange explosive starburst]. A cohesive beautifully crafted original strategy game asset pack. Show all twenty four icons clearly, no additional objects, no stickers, no overlaid sparkle shapes outside the cells.
 
 </details>
+=======
+# deckbuilding_game
+text
+>>>>>>> 6a79a9403e3ad6f7274f7a3efd91ae0e8ee2caef
