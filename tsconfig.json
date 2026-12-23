@@ -1,0 +1,26 @@
+{
+  "compilerOptions": {
+    "target": "ES2020",
+    "lib": ["ES2020", "DOM", "DOM.Iterable"],
+    "module": "none",
+    "outFile": "dist/game.js",
+    "strict": true,
+    "noEmitOnError": true,
+    "removeComments": false,
+    "skipLibCheck": true,
+    "ignoreDeprecations": "6.0"
+  },
+  "files": [
+    "src/data/config.ts",
+    "src/data/cards.ts",
+    "src/core/model.ts",
+    "src/core/effects.ts",
+    "src/combat/battle.ts",
+    "src/combat/weapon.ts",
+    "src/view/art.ts",
+    "src/view/field.ts",
+    "src/view/ui-kit.ts",
+    "src/view/app.ts",
+    "src/view/dialogs.ts"
+  ]
+}
