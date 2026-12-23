@@ -75,10 +75,7 @@ namespace Rift {
     core = config.coreHp;
     shop: string[] = [];
     wave: Entry[] = [];
-    private enemyCountOverride?: number;
-    get enemyCountMultiplier() {
-      return this.enemyCountOverride ?? stageCountMultiplier(this.round);
-    }
+    enemyCountMultiplier = 1;
     uid = 0;
     choice: Choice | null = null;
     resolving = false;
@@ -121,7 +118,7 @@ namespace Rift {
       const { min, max, step } = config.wave.countMultiplier;
       if (!this.ready || value < min || value > max || !Number.isInteger((value - min) / step)) return false;
       if (this.enemyCountMultiplier !== value) this.wave = schedule(this.round, this.rng, value);
-      this.enemyCountOverride = value;
+      this.enemyCountMultiplier = value;
       return true;
     }
     emit(event: GameEvent) {

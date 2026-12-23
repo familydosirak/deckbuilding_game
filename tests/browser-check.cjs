@@ -139,7 +139,7 @@ const timeout = setTimeout(() => {
   const density = "document.querySelector('#dbg-enemy-count-value').value";
   assert.deepEqual(
     await ev(`(() => { const s = ${slider}; return [s.type, s.min, s.max, s.step, s.value]; })()`),
-    ['range', '0.5', '20', '0.25', '0.75'],
+    ['range', '0.5', '20', '0.25', '1'],
   );
   const track = await ev(`(() => {
     const s = ${slider};
@@ -152,15 +152,15 @@ const timeout = setTimeout(() => {
   });
   await mouse('mousePressed', track.left);
   await mouse('mouseReleased', track.left);
-  assert.equal(await ev(density), '0.5배 · 36마리');
+  assert.equal(await ev(density), '0.5배 · 27마리');
   await mouse('mousePressed', track.left);
   await mouse('mouseMoved', (track.left + track.right) / 2);
   await mouse('mouseMoved', track.right);
-  assert.equal(await ev(density), '20배 · 1440마리');
+  assert.equal(await ev(density), '20배 · 1080마리');
   await mouse('mouseReleased', track.right);
   await act('close');
   await act('wave');
-  assert.ok(await ev("document.querySelector('.dialog-content').textContent.includes('등장 예정 1440마리')"));
+  assert.ok(await ev("document.querySelector('.dialog-content').textContent.includes('등장 예정 1080마리')"));
   await act('close');
   assert.equal(
     await ev(
@@ -250,7 +250,7 @@ const timeout = setTimeout(() => {
   await act('start');
   assert.ok(await ev("document.body.classList.contains('combat')"));
   assert.equal(await ev("getComputedStyle(document.querySelector('#hand')).display"), 'none');
-  assert.ok(await ev("!document.querySelector('#battle-strip').hidden && document.querySelector('#battle-strip').textContent.includes('/ 1440')"));
+  assert.ok(await ev("!document.querySelector('#battle-strip').hidden && document.querySelector('#battle-strip').textContent.includes('/ 1080')"));
   await send('Input.dispatchKeyEvent', {
     type: 'keyDown',
     key: 'd',
@@ -307,7 +307,7 @@ const timeout = setTimeout(() => {
   await click('.result [data-act="reset"]');
   await act('settings');
   await act('debug');
-  assert.equal(await ev(density), '0.75배 · 54마리');
+  assert.equal(await ev(density), '1배 · 54마리');
   await act('reset');
   await act('reset-yes');
   assert.equal(await ev("document.querySelectorAll('.hand-card').length"), 5);
@@ -416,9 +416,19 @@ const timeout = setTimeout(() => {
   await ev("document.querySelector('#dbg-hand').value = 'chain,split,saw,laser'");
   await act('dbg-hand');
   await act('close');
+  await ev(`(() => {
+    const ctx = document.querySelector('#field').getContext('2d');
+    const draw = ctx.drawImage;
+    window.sawDraws = 0;
+    ctx.drawImage = function(img, ...args) {
+      if (img.src?.endsWith('/saw.png')) window.sawDraws++;
+      return draw.call(this, img, ...args);
+    };
+  })()`);
   await act('preview');
   await wait(800);
   assert.ok(await ev("!!document.querySelector('.test-flag')"), 'mixed special attack preview renders');
+  assert.ok(await ev('window.sawDraws > 1'), 'orbiting laser and lightning attacks draw the saw sprite');
   await act('preview');
   assert.deepEqual(errors, []);
   console.log(

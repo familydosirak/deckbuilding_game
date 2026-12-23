@@ -501,7 +501,7 @@ test('split rays keep their lightning or laser delivery and hit effects', () => 
     const b = battle(g), p = g.player;
     const origin = b.spawn('armor', { x: p.x + 65, y: p.y });
     const targets = [-1, 1].map(sign => b.spawn('armor', {
-      x: origin.x + 150 * Math.cos(0.325), y: origin.y + sign * 150 * Math.sin(0.325),
+      x: origin.x, y: origin.y + sign * 150,
     }));
     const relay = b.spawn('armor', { x: targets[0].x + 25, y: targets[0].y - 34 });
     b.grid.rebuild(b.mobs);
@@ -514,44 +514,56 @@ test('split rays keep their lightning or laser delivery and hit effects', () => 
     if (mods.includes('chain')) assert.ok(relay.hp < relay.max && relay.ice > 0);
   }
 });
-test('orbiting bolts, beams and their split shots follow the player and only pierce with the pierce card', () => {
+test('saws split at right angles onto inner and outer orbits that follow the player', () => {
   for (const mod of [null, 'laser', 'chain']) {
     const g = empty();
     for (const id of ['saw', 'split', mod].filter(Boolean)) g.gain(id);
     const b = battle(g), p = g.player;
-    const enemy = b.spawn('armor', { x: p.x + 90, y: p.y });
+    const radius = R.config.sawOrbitRadius;
+    const enemy = b.spawn('armor', { x: p.x + radius, y: p.y });
     b.grid.rebuild(b.mobs);
     b.engine.fire(enemy);
     const parent = b.shots[0];
     assert.equal(parent.pierce, 0);
+    assert.ok(Math.abs(R.dist(p, parent) - radius) < 1e-7);
     for (let i = 0; i < 120 && b.shots.includes(parent); i++) b.engine.step(1 / 120);
     const children = [...b.shots];
     assert.equal(children.length, 2);
+    for (const [i, child] of children.entries()) {
+      assert.ok(Math.abs(child.orbit.angle - parent.orbit.angle - (i ? 1 : -1) * Math.PI / 2) < 1e-7);
+      assert.ok(Math.abs(R.dist(p, child) - radius * (i ? 1.25 : 0.75)) < 1e-7);
+      assert.equal(child.orbit.spin, parent.orbit.spin);
+    }
     assert.ok(children.every(s => s.depth === 1 && s.power === 0.5 && s.kind === (mod || 'bolt')));
     assert.equal(enemy.max - enemy.hp, p.attack.damage * (mod === 'laser' ? 1.2 : 1));
     p.x += 30;
     p.y -= 12;
     for (let i = 0; i < 60; i++) b.engine.step(1 / 120);
-    assert.ok(children.every(s => b.shots.includes(s) && Math.abs(R.dist(s, p) - s.orbit.reach) < 1e-7));
-    assert.ok((children[0].y - p.y) * (children[1].y - p.y) < 0);
+    assert.ok(children.every((s, i) => b.shots.includes(s) &&
+      Math.abs(R.dist(s, p) - radius * (i ? 1.25 : 0.75)) < 1e-7));
+    assert.ok(Math.abs(R.dist(children[0], children[1]) - 2 * radius) < 1e-7);
     assert.equal(enemy.max - enemy.hp, p.attack.damage * (mod === 'laser' ? 1.2 : 1));
-    const shard = children[0], victim = b.spawn('armor', { x: shard.x, y: shard.y });
+    const victims = children.map(shard => b.spawn('armor', { x: shard.x, y: shard.y }));
     b.grid.rebuild(b.mobs);
     b.engine.step(1 / 120);
-    assert.ok(victim.hp < victim.max && !b.shots.includes(shard));
+    assert.ok(victims.every((victim, i) => victim.hp < victim.max && !b.shots.includes(children[i])));
   }
   const beamGame = empty();
   beamGame.gain('saw');
   beamGame.gain('laser');
   const beamBattle = battle(beamGame), pilot = beamGame.player;
-  const aim = beamBattle.spawn('armor', { x: pilot.x + 130, y: pilot.y });
-  beamBattle.engine.fire(aim);
-  for (let i = 0; i < 110; i++) beamBattle.engine.step(1 / 120);
-  const tip = beamBattle.shots[0];
-  const middle = beamBattle.spawn('armor', { x: (tip.x + pilot.x) / 2, y: (tip.y + pilot.y) / 2 });
-  beamBattle.grid.rebuild([middle]);
+  beamBattle.engine.fire();
+  const tip = beamBattle.shots[0], middle = beamBattle.spawn('armor', { x: pilot.x, y: pilot.y });
+  beamBattle.grid.rebuild(beamBattle.mobs);
+  for (let i = 0; i < 60; i++) {
+    beamBattle.engine.step(1 / 120);
+    assert.ok(Math.abs(R.dist(tip, pilot) - R.config.sawOrbitRadius) < 1e-7);
+  }
+  const onRing = beamBattle.spawn('armor', { x: tip.x, y: tip.y });
+  beamBattle.grid.rebuild(beamBattle.mobs);
   beamBattle.engine.step(1 / 120);
-  assert.equal(middle.max - middle.hp, pilot.attack.damage * 1.2);
+  assert.equal(middle.hp, middle.max);
+  assert.equal(onRing.max - onRing.hp, pilot.attack.damage * 1.2);
   assert.equal(beamBattle.shots.length, 0);
   const g = empty();
   for (const id of ['saw', 'pierce']) g.gain(id);
@@ -561,6 +573,51 @@ test('orbiting bolts, beams and their split shots follow the player and only pie
   b.engine.fire(mob);
   for (let i = 0; i < 300; i++) b.engine.step(1 / 120);
   assert.equal(mob.max - mob.hp, p.attack.damage);
+});
+test('saws auto-fire on cooldown with no target and share the orbit even at a wall', () => {
+  for (const saw of [false, true]) {
+    const g = empty();
+    if (saw) for (const id of ['saw', 'laser', 'home', 'bounce', 'back', 'multi']) g.gain(id);
+    const b = battle(g), p = g.player;
+    g.wave = [{ type: 'grunt', time: 30 }];
+    p.x = p.y = 18;
+    for (let i = 0; i < 150; i++) {
+      b.step(1 / 120, { x: 1, y: 0 });
+      for (const s of b.shots) {
+        assert.ok(Math.abs(R.dist(s, p) - R.config.sawOrbitRadius) < 1e-7);
+        assert.ok(s.orbit.spin > 0);
+      }
+    }
+    assert.equal(b.mobs.length, 0);
+    assert.equal(b.attackId, saw ? 5 : 0);
+    if (saw) {
+      p.dead = 1;
+      b.fireCD = 0;
+      b.step(1 / 120);
+      assert.equal(b.attackId, 5);
+    }
+  }
+});
+test('each radial card adds four shots with identical, even spacing on every volley', () => {
+  for (const [copies, multi] of [[1, 0], [2, 0], [3, 2]]) {
+    const g = empty();
+    for (let i = 0; i < copies; i++) g.gain('radial');
+    for (let i = 0; i < multi; i++) g.gain('multi');
+    const b = battle(g), p = g.player;
+    const shots = 1 + multi + 4 * copies;
+    assert.equal(p.attack.shots, shots);
+    const target = b.spawn('armor', { x: p.x + 90, y: p.y });
+    for (let volley = 0; volley < 4; volley++) {
+      b.shots = [];
+      target.y += 10;
+      b.engine.fire(target);
+      assert.equal(b.shots.length, shots);
+      b.shots.forEach((s, i) => {
+        const expected = i * 2 * Math.PI / shots;
+        assert.ok(Math.abs(s.a - expected) < 1e-7);
+      });
+    }
+  }
 });
 test('derived attack safety, status effects and bounded projectiles', () => {
   const g = empty();
@@ -734,7 +791,7 @@ test('forty wave schedules, late enemies, boss cadence and full spawn spans', ()
   for (let r = 1; r <= R.config.rounds; r++) {
     const q = R.schedule(r, seeded(r));
     const base = Math.round(1.5 * (48 + (r - 1) * 4 + Number(r % 5 === 0)));
-    const density = r <= 20 ? 0.75 : r <= 30 ? 1 : 1.25;
+    const density = r <= 20 ? 0.75 : 1;
     assert.equal(q.length, Math.round(base * density));
     assert.ok(q.at(-1).time >= 90 && q.at(-1).time <= 120);
     assert.equal(q.filter((e) => e.type === 'boss').length, r % 5 === 0 ? 1 : 0);
@@ -747,18 +804,18 @@ test('enemy count scales from the base wave, persists between rounds and locks a
   const g = new R.Game(seeded(27));
   const deckAndShop = JSON.stringify([g.player.zones, g.player.gold, g.shop]);
   assert.equal(g.speed, 2);
-  assert.equal(g.enemyCountMultiplier, 0.75);
+  assert.equal(g.enemyCountMultiplier, 1);
   assert.equal(g.wave.length, 54);
   const stages = new R.Game(seeded(9));
-  for (const [round, density] of [[20, 0.75], [21, 1], [30, 1], [31, 1.25]]) {
+  for (const [round, count] of [[20, 141], [21, 192], [30, 248], [31, 252], [40, 308]]) {
     stages.round = round;
     stages.beginRound();
-    assert.equal(stages.enemyCountMultiplier, density);
-    assert.equal(stages.wave.length, R.waveCounts(round, density).total);
+    assert.equal(stages.enemyCountMultiplier, 1);
+    assert.equal(stages.wave.length, count);
   }
   for (const scale of [2, 0.5, 3.25, 19.75, 20, 1]) {
     assert.ok(g.setEnemyCountMultiplier(scale));
-    assert.equal(g.wave.length, 72 * scale);
+    assert.equal(g.wave.length, Math.round(54 * scale));
   }
   assert.equal(JSON.stringify([g.player.zones, g.player.gold, g.shop]), deckAndShop);
   const { min, max, step } = R.config.wave.countMultiplier;
@@ -785,7 +842,7 @@ test('enemy count scales from the base wave, persists between rounds and locks a
   g.finish(g.wave.length);
   g.advance(R.config.clearTime);
   assert.equal(g.round, 2);
-  assert.equal(g.wave.length, 59);
+  assert.equal(g.wave.length, 44);
 });
 test('sequential search, partial redraw, per-instance insight and conditional deck sizes', () => {
   const g = empty(),
@@ -827,6 +884,11 @@ test('piercing, split provenance, omnidirectional count, bounce and returning tr
   for (let i = 0; i < 30; i++) b.engine.step(1 / 60);
   assert.ok(first.hp < first.max && second.hp < second.max);
   assert.ok(b.shots.some((s) => s.depth === 1));
+  const branches = b.shots.filter(s => s.depth === 1);
+  assert.equal(branches.length, 4); // Two hits, each with a left and a right branch.
+  for (const [i, branch] of branches.entries()) {
+    assert.ok(Math.abs(branch.a - (i % 2 ? 1 : -1) * Math.PI / 2) < 1e-7);
+  }
   assert.ok(b.shots.every((s) => s.root.id === 1));
   const h = empty();
   h.gain('radial');
@@ -838,7 +900,7 @@ test('piercing, split provenance, omnidirectional count, bounce and returning tr
   const target = sim.spawn('armor', { x: 999, y: h.player.y });
   sim.grid.rebuild(sim.mobs);
   sim.engine.fire(target);
-  assert.equal(sim.shots.length, 4);
+  assert.equal(sim.shots.length, 5);
   const bolt = sim.shots[0];
   sim.mobs = [];
   sim.grid.rebuild([]);

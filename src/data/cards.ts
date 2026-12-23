@@ -60,6 +60,7 @@ namespace Rift {
     damagePct: '공격력',
   };
   export function valueText(key: string, n: number) {
+    if (key === 'radial') return '활성';
     return key.endsWith('Pct') || key === 'crit' || key === 'resist'
       ? '+' + Math.round(n * 100) + '%'
       : '+' + n;
@@ -403,7 +404,7 @@ namespace Rift {
     ['critical', '집중', 4, 'eye', 'crit', 0.1],
   ];
   boosts.forEach(([id, name, price, icon, k, n]) => add(id, name, price, stat, icon, '', [], { [k]: n }));
-  const forms: [string, string, number, string, string][] = [
+  const forms: [string, string, number, string, string | Values][] = [
     ['multi', '다중 발사', 5, 'multi', 'shots'],
     ['pierce', '관통', 4, 'spear', 'pierce'],
     ['home', '유도', 4, 'scope', 'home'],
@@ -411,7 +412,7 @@ namespace Rift {
     ['split', '분열', 5, 'multi', 'split'],
     ['bounce', '반사', 3, 'arrows', 'bounce'],
     ['back', '회귀', 4, 'wing', 'back'],
-    ['radial', '전방위 발사', 6, 'spark', 'radial'],
+    ['radial', '전방위 발사', 6, 'spark', { radial: 1, shots: 4 }],
     ['fire', '화염', 4, 'flame', 'fire'],
     ['poison', '독', 4, 'potion', 'poison'],
     ['ice', '냉기', 4, 'ice', 'ice'],
@@ -419,7 +420,8 @@ namespace Rift {
     ['saw', '톱날', 5, 'saw', 'saw'],
     ['chain', '연쇄 번개', 6, 'bolt', 'chain'],
   ];
-  forms.forEach(([id, name, price, icon, k]) => add(id, name, price, mod, icon, '', [], { [k]: 1 }));
+  forms.forEach(([id, name, price, icon, effect]) =>
+    add(id, name, price, mod, icon, '', [], typeof effect === 'string' ? { [effect]: 1 } : effect));
   add('repair', '수리 도구', 4, '방어 지원', 'tools', '코어 체력 30 회복', [e('repair', 30)]);
   Object.values(cards)
     .filter((c) => c.use.some((x) => ['draw', 'fill', 'redrawHand'].includes(x.op) || x.action === 'redraw'))
@@ -429,15 +431,15 @@ namespace Rift {
     pierce: '장당 추가 관통 1회',
     home: '장당 유도 회전 속도 증가',
     blast: '장당 폭발 반경과 위력 증가',
-    split: '명중 시 같은 형태로 분열 · 장당 갈래 수 증가',
+    split: '명중 시 진행 방향의 좌우 90°로 분열 · 장당 갈래 수 증가',
     bounce: '장당 벽 반사 1회',
     back: '귀환하며 재타격 · 장당 귀환 피해 증가',
-    radial: '장당 3방향 추가 발사',
+    radial: '장당 투사체 +4 · 매 공격마다 모든 탄을 360°에 같은 간격으로 동시 발사',
     fire: '장당 화상 피해 증가',
     poison: '장당 중독 피해 증가',
     ice: '장당 둔화 강도 증가',
     laser: '레이저로 변형 · 장당 광선 피해 증가',
-    saw: '모든 공격과 분열탄이 캐릭터 주위를 회전 · 중첩 시 회전 속도 증가',
+    saw: '적이 없어도 톱날 자동 발사 · 분열 시 안쪽과 바깥쪽 궤도로 회전 · 중첩 시 회전 속도 증가',
     chain: '연쇄 번개로 변형 · 장당 연쇄 대상 증가',
   };
 }

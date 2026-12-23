@@ -31,7 +31,7 @@ namespace Rift {
     depth: number;
     power: number;
     kind: 'bolt' | 'laser' | 'chain';
-    orbit?: { angle: number; radius: number; reach: number; spin: number };
+    orbit?: { angle: number; radius: number; spin: number };
   };
   export type Visual = Point & {
     kind: string;
@@ -308,10 +308,10 @@ namespace Rift {
       this.fireCD -= dt;
       if (!p.dead && this.fireCD <= 0) {
         const target = this.grid.closest(p, p.attack.range);
-        if (target) {
+        if (target || p.attack.mods.saw) {
           this.engine.fire(target);
           this.fireCD = 1 / p.attack.rate;
-          this.heading = Math.atan2(target.y - p.y, target.x - p.x);
+          if (target) this.heading = Math.atan2(target.y - p.y, target.x - p.x);
         }
       }
       this.engine.step(dt);

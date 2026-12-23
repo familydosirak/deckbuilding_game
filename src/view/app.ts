@@ -596,8 +596,12 @@ namespace Rift {
       const p = b.g.player;
       const dx = p.x > config.world.w / 2 ? -1 : 1;
       const dy = p.y > config.world.h / 2 ? -1 : 1;
-      for (let i = 0; i < 4; i++)
-        b.spawn('grunt', { x: p.x + dx * (100 + (i % 2) * 37), y: p.y + dy * (20 + i * 25) });
+      for (let i = 0; i < 4; i++) {
+        const angle = i * Math.PI / 6;
+        const offsetX = p.attack.mods.saw ? config.sawOrbitRadius * Math.cos(angle) : 100 + (i % 2) * 37;
+        const offsetY = p.attack.mods.saw ? config.sawOrbitRadius * Math.sin(angle) : 20 + i * 25;
+        b.spawn('grunt', { x: p.x + dx * offsetX, y: p.y + dy * offsetY });
+      }
     }
     renderModal() {
       drawModal(this);

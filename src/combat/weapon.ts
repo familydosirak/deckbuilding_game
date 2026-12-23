@@ -4,31 +4,27 @@ namespace Rift {
     const diff = Math.atan2(Math.sin(to - from), Math.cos(to - from));
     return from + clamp(diff, -limit, limit);
   }
-  // Orbiting rays sweep a segment. Split rays grow out of their impact point.
-  export function orbitBeamStart(s: Shot, p: Point): Point {
-    if (!s.depth) return p;
-    const o = s.orbit!, length = Math.min(o.radius, s.v * s.age, 50);
-    return { x: s.x - length * Math.cos(o.angle), y: s.y - length * Math.sin(o.angle) };
-  }
   export class Weapon {
     constructor(private b: Battle) {}
     get a() {
       return this.b.g.player.attack;
     }
-    fire(target: Mob) {
+    fire(target?: Mob) {
       const b = this.b,
         p = b.g.player,
         a = this.a,
-        m = a.mods,
-        axis = aim(p, target),
-        root = { id: ++b.attackId, branchesLeft: config.caps.branches };
-      const count = Math.min(config.caps.raysPerShot, a.shots + 3 * (m.radial || 0));
+        m = a.mods;
+      if (!target && !m.saw) return;
+      const root = { id: ++b.attackId, branchesLeft: config.caps.branches };
+      let count = Math.min(config.caps.raysPerShot, a.shots);
+      if (m.radial && (m.saw || !(m.laser || m.chain)))
+        count = Math.min(count, config.caps.projectiles - b.shots.length);
+      const axis = target && (!m.saw || m.home) ? aim(p, target) : -Math.PI / 2;
       b.visual('muzzle', p, '#b5fff8', 12, 0.12);
       for (let i = 0; i < count; i++) {
-        const ang = m.radial ? axis + (i * Math.PI * 2) / count : axis + (i - (count - 1) / 2) * 0.105;
+        const ang = m.radial ? (i * Math.PI * 2) / count : axis + (i - (count - 1) / 2) * 0.105;
         const s = this.shot(p, ang, root, 0, 1);
         if (!s) break;
-        if (m.saw) this.orbit(s, ang, dist(p, target), 1);
         this.launch(s);
       }
     }
@@ -36,12 +32,13 @@ namespace Rift {
       if (!s.orbit && s.kind !== 'bolt') this.ray(s);
       else this.b.shots.push(s);
     }
-    private shot(pos: Point, angle: number, root: Shot['root'], depth: number, power: number): Shot | undefined {
+    private shot(pos: Point, angle: number, root: Shot['root'], depth: number, power: number,
+      orbitRadius = config.sawOrbitRadius): Shot | undefined {
       const b = this.b,
         a = this.a,
         m = a.mods;
       if (b.shots.length >= config.caps.projectiles) return;
-      return {
+      const s: Shot = {
         x: pos.x,
         y: pos.y,
         a: angle,
@@ -58,45 +55,22 @@ namespace Rift {
         power,
         kind: m.laser ? 'laser' : m.chain ? 'chain' : 'bolt',
       };
-    }
-    private orbit(s: Shot, angle: number, reach: number, direction: number) {
-      const p = this.b.g.player, a = this.a;
-      reach = clamp(reach, Math.min(24, a.range), a.range);
-      const radius = dist(s, p);
-      const spin = direction * s.v * (1 + 0.25 * (a.mods.saw - 1)) / Math.max(40, reach);
-      // Lead the expanding arc so its tip reaches the initial target direction.
-      s.orbit = { radius, reach, spin, angle: s.depth ? aim(p, s) : angle - spin * reach / s.v };
-      s.life = Math.abs(reach - radius) / s.v + 2 * Math.PI / Math.abs(spin);
+      if (m.saw) {
+        s.r = a.size * 3;
+        const spin = a.shotSpeed * (1 + 0.25 * (m.saw - 1)) / config.sawOrbitRadius;
+        s.v = spin * orbitRadius;
+        s.orbit = { angle, radius: orbitRadius, spin };
+        s.life = (2 * Math.PI / spin) * (m.back ? 2 : 1);
+        this.moveOrbit(s, 0);
+      }
+      return s;
     }
     private moveOrbit(s: Shot, dt: number) {
       const p = this.b.g.player, o = s.orbit!;
-      const reach = s.returning ? 0 : o.reach;
-      o.radius += clamp(reach - o.radius, -s.v * dt, s.v * dt);
       o.angle += o.spin * dt;
-      const x = p.x + Math.cos(o.angle) * o.radius, y = p.y + Math.sin(o.angle) * o.radius;
-      s.a = Math.atan2(y - s.y, x - s.x);
-      s.x = x;
-      s.y = y;
-      if (s.returning && o.radius < 8) s.life = 0;
-    }
-    private firstHit(s: Shot) {
-      const b = this.b;
-      if (!s.orbit || s.kind === 'bolt')
-        return b.grid.near(s, s.r + 22).find(t => !s.visited.has(t.id) && dist(s, t) <= s.r + t.r);
-      const start = orbitBeamStart(s, b.g.player), length = dist(start, s);
-      const mid = { x: (start.x + s.x) / 2, y: (start.y + s.y) / 2 };
-      const dx = (s.x - start.x) / (length || 1), dy = (s.y - start.y) / (length || 1);
-      let first: Mob | undefined, nearest = Infinity;
-      for (const t of b.grid.near(mid, length / 2 + s.r + 22)) {
-        if (s.visited.has(t.id)) continue;
-        const along = clamp((t.x - start.x) * dx + (t.y - start.y) * dy, 0, length);
-        const separation = Math.hypot(t.x - start.x - dx * along, t.y - start.y - dy * along);
-        if (separation <= t.r + s.r && along < nearest) {
-          nearest = along;
-          first = t;
-        }
-      }
-      return first;
+      s.x = p.x + Math.cos(o.angle) * o.radius;
+      s.y = p.y + Math.sin(o.angle) * o.radius;
+      s.a = o.angle + Math.PI / 2;
     }
     private ray(s: Shot) {
       const b = this.b,
@@ -172,6 +146,7 @@ namespace Rift {
         if (m.back && !s.returning && (s.orbit ? s.age > s.life : s.age > (a.range / s.v) * 0.74)) {
           s.returning = true;
           s.visited.clear();
+          if (s.orbit) s.pierce = m.pierce || 0;
         }
         if (s.returning && !s.orbit) {
           s.a = aim(s, p);
@@ -179,33 +154,32 @@ namespace Rift {
             s.life = 0;
             continue;
           }
-        } else if (m.home && !s.returning) {
+        } else if (m.home && !s.returning && !s.orbit) {
           const target = b.grid.closest(s, a.range * 0.75, s.visited);
-          if (target && s.orbit) s.orbit.reach = Math.min(a.range, dist(p, target));
-          else if (target) s.a = turn(s.a, aim(s, target), dt * (2.5 + 2 * m.home));
+          if (target) s.a = turn(s.a, aim(s, target), dt * (2.5 + 2 * m.home));
         }
         const d = s.v * dt,
-          arc = s.orbit ? Math.abs(s.orbit.spin) * Math.max(s.orbit.radius, s.orbit.reach) * dt : 0,
-          slices = Math.max(1, Math.ceil((d + arc) / (s.r + 6)));
+          slices = Math.max(1, Math.ceil(d / (s.r + 6)));
         for (let j = 0; j < slices && s.life > 0; j++) {
-          if (s.orbit) this.moveOrbit(s, dt / slices);
-          else {
+          if (s.orbit) {
+            const { w, h } = config.world;
+            const inside = s.x >= 0 && s.x <= w && s.y >= 0 && s.y <= h;
+            this.moveOrbit(s, dt / slices);
+            if (s.bounce > 0 && inside && (s.x < 0 || s.x > w || s.y < 0 || s.y > h)) {
+              s.bounce--;
+              s.visited.clear();
+            }
+          } else {
             s.x += (Math.cos(s.a) * d) / slices;
             s.y += (Math.sin(s.a) * d) / slices;
           }
-          if (s.life <= 0) break;
-          if (s.x <= 0 || s.x >= 1000 || s.y <= 0 || s.y >= 500) {
+          if (!s.orbit && (s.x <= 0 || s.x >= 1000 || s.y <= 0 || s.y >= 500)) {
             if (s.bounce > 0) {
               s.bounce--;
               if (s.x <= 0 || s.x >= 1000) s.a = Math.PI - s.a;
               if (s.y <= 0 || s.y >= 500) s.a = -s.a;
               s.x = clamp(s.x, 1, 999);
               s.y = clamp(s.y, 1, 499);
-              if (s.orbit) {
-                s.orbit.spin *= -1;
-                s.orbit.angle = aim(p, s);
-                s.orbit.radius = s.orbit.reach = dist(p, s);
-              }
               s.visited.clear();
             } else if (m.back && !s.returning) {
               s.returning = true;
@@ -216,15 +190,15 @@ namespace Rift {
               break;
             }
           }
-          const t = this.firstHit(s);
+          if (s.pierce < 0) continue;
+          const t = b.grid.near(s, s.r + 22).find(t => !s.visited.has(t.id) && dist(s, t) <= s.r + t.r);
           if (t) {
             s.visited.add(t.id);
-            if (s.orbit && s.kind !== 'bolt')
-              b.visual(s.kind === 'laser' ? 'beam' : 'arc', orbitBeamStart(s, p),
-                s.kind === 'laser' ? '#fd65de' : '#82eeff', s.r, 0.12, { x2: t.x, y2: t.y });
             this.impact(s, t);
             if (s.pierce-- <= 0) {
               if (m.back && !s.returning) {
+                // The returning saw gets its next hit on the second lap.
+                if (s.orbit) continue;
                 s.returning = true;
                 s.visited.clear();
                 s.pierce = m.pierce || 0;
@@ -279,19 +253,13 @@ namespace Rift {
       }
       if (m.split && s.depth === 0) {
         const count = Math.min(s.root.branchesLeft, 1 + m.split);
-        const targeted = new Set([t.id]);
         for (let i = 0; i < count; i++) {
-          const target = m.chain || m.home ? b.grid.closest(t, a.range, targeted) : undefined;
-          const angle = target ? aim(t, target) : s.a + (i - (count - 1) / 2) * 0.65;
-          const child = this.shot(t, angle, s.root, 1, s.power * 0.5);
+          const side = i % 2 === 0 ? -1 : 1;
+          const angle = (s.orbit?.angle ?? s.a) + side * Math.PI / 2;
+          const orbitRadius = s.orbit && s.orbit.radius * (1 + side * 0.25);
+          const child = this.shot(t, angle, s.root, 1, s.power * 0.5, orbitRadius);
           if (!child) break;
-          if (target) targeted.add(target.id);
           child.visited.add(t.id);
-          if (s.orbit) {
-            const spread = i - (count - 1) / 2;
-            const reach = target ? dist(b.g.player, target) : dist(b.g.player, t) + spread * 32;
-            this.orbit(child, angle, reach, i % 2 ? -1 : 1);
-          }
           s.root.branchesLeft--;
           this.launch(child);
         }

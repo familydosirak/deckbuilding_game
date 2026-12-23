@@ -13,7 +13,7 @@ namespace Rift {
       this.canvas = canvas;
       this.ctx = canvas.getContext('2d')!;
       this.bg.src = './assets/arena-topdown.png';
-      for (const icon of ['core', 'player', ...Object.keys(enemies)]) sprite(icon);
+      for (const icon of ['core', 'player', 'saw', ...Object.keys(enemies)]) sprite(icon);
     }
     draw(g: Game, b: Battle | null, dt: number) {
       const canvas = this.canvas,
@@ -176,36 +176,13 @@ namespace Rift {
         }
         for (const s of b.shots) {
           c.save();
-          const radius = Math.max(2, s.r * unit), o = s.orbit;
-          if (o) {
-            const trail = clamp(o.spin * s.age, -0.35, 0.35);
-            c.strokeStyle = s.kind === 'laser' ? '#fd65de88' : '#74e5dc88';
-            c.lineWidth = radius;
-            c.beginPath();
-            c.arc(px, py, o.radius * unit, o.angle - trail, o.angle, trail < 0);
-            c.stroke();
-          }
-          if (o && s.kind !== 'bolt') {
-            const start = orbitBeamStart(s, p);
-            c.beginPath();
-            c.moveTo(x(start.x), y(start.y));
-            if (s.kind === 'chain') {
-              for (let i = 1; i < 6; i++) {
-                const jitter = Math.sin(s.age * 32 + i * 7) * 3;
-                c.lineTo(x(start.x + (s.x - start.x) * i / 6 - Math.sin(o.angle) * jitter),
-                  y(start.y + (s.y - start.y) * i / 6 + Math.cos(o.angle) * jitter));
-              }
-            }
-            c.lineTo(x(s.x), y(s.y));
-            c.strokeStyle = c.shadowColor = s.kind === 'laser' ? '#fd65de' : '#82eeff';
-            c.shadowBlur = 8;
-            c.lineWidth = 2 * radius;
-            c.stroke();
-            c.strokeStyle = '#fff3ff';
-            c.lineWidth = Math.max(1, radius * 0.5);
-            c.stroke();
+          const radius = Math.max(2, s.r * unit);
+          c.translate(x(s.x), y(s.y));
+          if (s.orbit) {
+            c.rotate(s.age * 10);
+            const size = radius * 2.4;
+            c.drawImage(sprite('saw', 'silver'), -size / 2, -size / 2, size, size);
           } else {
-            c.translate(x(s.x), y(s.y));
             c.rotate(Math.atan2(Math.sin(s.a) * sy, Math.cos(s.a) * sx));
             c.fillStyle = '#58e4d48a';
             c.fillRect(-radius * 3, -radius * 0.52, radius * 3.5, radius);
