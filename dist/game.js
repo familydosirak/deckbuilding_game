@@ -1842,7 +1842,7 @@ var Rift;
     };
     function wordmark() {
         let path1 = '', path2 = '', x = 0;
-        for (const ch of 'NEON BASTION') {
+        for (const ch of 'Deckbuilding Game') {
             if (ch === ' ') {
                 x += 3;
                 continue;
@@ -1858,7 +1858,7 @@ var Rift;
             });
             x += 6;
         }
-        return `<svg class="wordmark" viewBox="0 0 ${x - 1} 7" role="img" aria-label="NEON BASTION" shape-rendering="crispEdges"><path fill="#f6f2ff" d="${path1}"/><path fill="#92decb" d="${path2}"/></svg>`;
+        return `<svg class="wordmark" viewBox="0 0 ${x - 1} 7" role="img" aria-label="Deckbuilding Game" shape-rendering="crispEdges"><path fill="#f6f2ff" d="${path1}"/><path fill="#92decb" d="${path2}"/></svg>`;
     }
     Rift.wordmark = wordmark;
     Rift.crest = `<svg class="crest" viewBox="0 0 38 42" aria-hidden="true" shape-rendering="crispEdges"><path fill="#387a74" d="m1 14 7 3 6 10 5 4 5-4 6-10 7-3-3 13-9 8-6 6-6-6-9-8z"/><path fill="#9de7d6" d="m1 13 7 3 6 11-8-6zm36 0-7 3-6 11 8-6zM19 0l10 12-10 15L9 12z"/><path fill="#e1fff0" d="m19 2 1 11-9-1z"/><path fill="#548e8c" d="m20 13 8-1-9 14z"/></svg>`;

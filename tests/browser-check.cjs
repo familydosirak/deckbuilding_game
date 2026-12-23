@@ -6,7 +6,7 @@ const { spawn } = require('node:child_process'),
   { pathToFileURL } = require('node:url'),
   assert = require('node:assert/strict');
 const chrome = process.env.CHROME_PATH || 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
-const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'neon-bastion-browser-'));
+const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'deckbuilding_game-browser-'));
 const child = spawn(
   chrome,
   [
