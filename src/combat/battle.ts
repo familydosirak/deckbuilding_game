@@ -45,6 +45,7 @@ namespace Rift {
     from: Point; to: Point; dx: number; dy: number; color: string; radius: number;
     previous?: Beam;
     continues: boolean;
+    remaining?: number;
   };
   export class NearGrid {
     private cells = new Map<number, Mob[]>();

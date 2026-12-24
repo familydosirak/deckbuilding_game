@@ -526,6 +526,24 @@ test('each multishot card compounds hit damage independently of other extra proj
   }
 });
 test('laser beams track moving endpoints between attack ticks without dealing extra damage', () => {
+  const rangeGame = empty(), pilot = rangeGame.player;
+  rangeGame.gain('laser');
+  assert.equal(pilot.attack.range, 330);
+  const extra = rangeGame.gain('laser');
+  assert.equal(pilot.attack.range, 440);
+  rangeGame.move(extra, 'discard', 'removed');
+  assert.equal(pilot.attack.range, 330);
+  const rangeBattle = battle(rangeGame);
+  rangeBattle.preview = true;
+  const distant = rangeBattle.spawn('armor', { x: pilot.x + 331, y: pilot.y });
+  rangeBattle.step(1 / 120);
+  assert.equal(rangeBattle.attackId, 0);
+  distant.x = pilot.x + 329;
+  rangeBattle.step(1 / 120);
+  assert.equal(distant.max - distant.hp, pilot.attack.damage * 1.2);
+  rangeBattle.grid.rebuild([]);
+  rangeBattle.engine.fire(distant);
+  assert.equal(rangeBattle.beams[0].to.x - pilot.x, 330 * 1.25);
   for (const fast of [false, true]) {
     const g = empty();
     g.gain('laser');
@@ -666,39 +684,59 @@ test('split rays keep their lightning or laser delivery and hit effects', () => 
     }
   }
 });
-test('saws split at right angles onto inner and outer orbits that follow the player', () => {
-  for (const mod of [null, 'laser', 'chain']) {
+test('saw hits release ordinary side shots, laser rays or lightning instead of more orbiting saws', () => {
+  for (const mods of [[], ['laser'], ['chain'], ['laser', 'chain']]) {
     const g = empty();
-    for (const id of ['saw', 'split', mod].filter(Boolean)) g.gain(id);
+    for (const id of ['saw', 'split', 'ice', ...mods]) g.gain(id);
     const b = battle(g), p = g.player;
-    const radius = R.config.sawOrbitRadius;
-    const enemy = b.spawn('armor', { x: p.x + radius, y: p.y });
-    b.grid.rebuild(b.mobs);
-    b.engine.fire(enemy);
+    b.engine.fire();
     const parent = b.shots[0];
-    assert.equal(parent.pierce, 0);
-    assert.ok(Math.abs(R.dist(p, parent) - radius) < 1e-7);
-    for (let i = 0; i < 120 && b.shots.includes(parent); i++) b.engine.step(1 / 120);
-    const children = [...b.shots];
-    assert.equal(children.length, 2);
-    for (const [i, child] of children.entries()) {
-      assert.ok(Math.abs(child.orbit.angle - parent.orbit.angle - (i ? 1 : -1) * Math.PI / 2) < 1e-7);
-      assert.ok(Math.abs(R.dist(p, child) - radius * (i ? 1.25 : 0.75)) < 1e-7);
-      assert.equal(child.orbit.spin, parent.orbit.spin);
-    }
-    assert.ok(children.every(s => s.depth === 1 && s.power === 0.5 && s.kind === (mod || 'bolt')));
-    assert.equal(enemy.max - enemy.hp, p.attack.damage * (mod === 'laser' ? 1.2 : 1));
-    p.x += 30;
-    p.y -= 12;
-    for (let i = 0; i < 60; i++) b.engine.step(1 / 120);
-    assert.ok(children.every((s, i) => b.shots.includes(s) &&
-      Math.abs(R.dist(s, p) - radius * (i ? 1.25 : 0.75)) < 1e-7));
-    assert.ok(Math.abs(R.dist(children[0], children[1]) - 2 * radius) < 1e-7);
-    assert.equal(enemy.max - enemy.hp, p.attack.damage * (mod === 'laser' ? 1.2 : 1));
-    const victims = children.map(shard => b.spawn('armor', { x: shard.x, y: shard.y }));
+    b.engine.step(0.2);
+    const dt = 1 / 120;
+    const angle = parent.orbit.angle + dt * parent.orbit.spin;
+    const enemy = b.spawn('armor', {
+      x: p.x + Math.cos(angle) * R.config.sawOrbitRadius,
+      y: p.y + Math.sin(angle) * R.config.sawOrbitRadius,
+    });
+    const heading = angle + Math.PI / 2;
+    const sides = [-1, 1].map(side => heading + side * Math.PI / 2);
+    const victims = sides.map(a => b.spawn('armor', {
+      x: enemy.x + 130 * Math.cos(a), y: enemy.y + 130 * Math.sin(a),
+    }));
     b.grid.rebuild(b.mobs);
-    b.engine.step(1 / 120);
-    assert.ok(victims.every((victim, i) => victim.hp < victim.max && !b.shots.includes(children[i])));
+    b.engine.step(dt);
+    const power = p.attack.damage * (mods.includes('laser') ? 1.2 : 1);
+    assert.equal(enemy.max - enemy.hp, power);
+    if (!mods.length) {
+      assert.equal(b.shots.length, 2);
+      for (const [i, child] of b.shots.entries()) {
+        assert.ok(!child.orbit && child.kind === 'bolt' && child.root === parent.root);
+        assert.equal(child.depth, 1);
+        assert.equal(child.r, p.attack.size);
+        assert.equal(child.v, p.attack.shotSpeed);
+        assert.ok(Math.abs(child.a - sides[i]) < 1e-7);
+        assert.ok(R.dist(child, enemy) < 1e-7);
+      }
+      p.x += 45;
+      p.y -= 25;
+      b.engine.step(0.12);
+      for (const [i, child] of b.shots.entries()) {
+        assert.ok(Math.abs(child.x - enemy.x - Math.cos(sides[i]) * child.v * 0.12) < 1e-7);
+        assert.ok(Math.abs(child.y - enemy.y - Math.sin(sides[i]) * child.v * 0.12) < 1e-7);
+      }
+      for (let i = 0; i < 100; i++) b.engine.step(dt);
+    }
+    assert.equal(b.shots.length, 0);
+    assert.ok(victims.every(v => v.max - v.hp === power * 0.5 && v.ice > 0));
+    assert.equal(enemy.max - enemy.hp, power);
+    if (mods.includes('laser')) {
+      assert.equal(b.beams.filter(beam => beam.from === enemy).length, 2);
+      b.grid.rebuild([]);
+      b.engine.fire();
+      assert.equal(b.beams.length, 2);
+      b.engine.step(1 / p.attack.rate + dt);
+      assert.equal(b.beams.length, 0);
+    }
   }
   const beamGame = empty();
   beamGame.gain('saw');

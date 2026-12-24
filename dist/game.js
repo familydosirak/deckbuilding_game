@@ -349,7 +349,7 @@ var Rift;
         ['back', '회귀', 4, 'wing', 'back'],
         ['radial', '전방위 발사', 6, 'spark', { radial: 1, shots: 4 }],
         ['ice', '냉기', 4, 'ice', 'ice'],
-        ['laser', '레이저', 6, 'laser', 'laser'],
+        ['laser', '레이저', 6, 'laser', { laser: 1, rangePct: 0.5 }],
         ['saw', '톱날', 5, 'saw', 'saw'],
         ['chain', '연쇄 번개', 6, 'bolt', 'chain'],
     ];
@@ -367,8 +367,8 @@ var Rift;
         back: '귀환하며 재타격 · 장당 귀환 피해 증가',
         radial: '장당 투사체 +4 · 정면 한 발을 기준으로 모든 탄을 360°에 균등하게 동시 발사',
         ice: '장당 둔화 강도 증가',
-        laser: '공격 중 광선 유지 · 공격속도에 맞춰 피해 적용 · 장당 광선 피해 증가',
-        saw: '적이 없어도 톱날 자동 발사 · 분열 시 안쪽과 바깥쪽 궤도로 회전 · 중첩 시 회전 속도 증가',
+        laser: '공격 중 광선 유지 · 공격속도에 맞춰 피해 적용 · 장당 광선 피해 증가 및 사거리 +50%',
+        saw: '적이 없어도 톱날 자동 발사 · 분열 공격은 회전 궤도를 벗어나 진행 방향의 좌우 90°로 발사 · 중첩 시 회전 속도 증가',
         chain: '연쇄 번개로 변형 · 장당 연쇄 대상 증가',
     };
 })(Rift || (Rift = {}));
@@ -1172,7 +1172,8 @@ var Rift;
         }
         fire(target) {
             const b = this.b, p = b.g.player, a = this.a, m = a.mods;
-            b.beams.length = 0;
+            if (!m.saw)
+                b.beams.length = 0;
             if (!target && !m.saw)
                 return;
             if (target && (target.x !== p.x || target.y !== p.y))
@@ -1198,7 +1199,7 @@ var Rift;
             else
                 this.b.shots.push(s);
         }
-        shot(pos, angle, root, depth, power, orbitRadius = Rift.config.sawOrbitRadius) {
+        shot(pos, angle, root, depth, power) {
             const b = this.b, a = this.a, m = a.mods;
             if (b.shots.length >= Rift.config.caps.projectiles)
                 return;
@@ -1219,11 +1220,12 @@ var Rift;
                 power,
                 kind: m.laser ? 'laser' : m.chain ? 'chain' : 'bolt',
             };
-            if (m.saw) {
+            if (m.saw && depth === 0) {
                 s.r = a.size * 3;
-                const spin = a.shotSpeed * (1 + 0.25 * (m.saw - 1)) / Rift.config.sawOrbitRadius;
-                s.v = spin * orbitRadius;
-                s.orbit = { angle, radius: orbitRadius, spin };
+                const radius = Rift.config.sawOrbitRadius;
+                const spin = a.shotSpeed * (1 + 0.25 * (m.saw - 1)) / radius;
+                s.v = spin * radius;
+                s.orbit = { angle, radius, spin };
                 s.life = (2 * Math.PI / spin) * (m.back ? 2 : 1);
                 this.moveOrbit(s, 0);
             }
@@ -1236,22 +1238,24 @@ var Rift;
             s.y = p.y + Math.sin(o.angle) * o.radius;
             s.a = o.angle + Math.PI / 2;
         }
-        rayVisual(from, to, color, radius, duration, previous, endAnchor = to) {
-            const b = this.b, m = this.a.mods;
-            if (m.laser && !m.saw) {
+        rayVisual(s, from, to, color, radius, duration, previous, endAnchor = to) {
+            const b = this.b;
+            if (s.kind === 'laser' && !s.orbit) {
                 if (from.x === to.x && from.y === to.y)
                     return previous;
                 if (b.beams.length >= Rift.config.caps.particles)
                     return;
                 const beam = { from, to: endAnchor, dx: to.x - endAnchor.x, dy: to.y - endAnchor.y,
                     color, radius, previous, continues: false };
+                if (this.a.mods.saw)
+                    beam.remaining = 1 / this.a.rate;
                 if (previous)
                     previous.continues = true;
                 b.beams.push(beam);
                 return beam;
             }
             else {
-                b.visual(m.laser ? 'beam' : 'arc', from, color, radius, duration, { x2: to.x, y2: to.y });
+                b.visual(s.kind === 'laser' ? 'beam' : 'arc', from, color, radius, duration, { x2: to.x, y2: to.y });
             }
         }
         ray(s, origin, incoming) {
@@ -1261,7 +1265,7 @@ var Rift;
             let traveled = 0, last = origin;
             const color = m.laser ? '#fd65de' : '#82eeff';
             const trace = (end = { x: s.x, y: s.y }, anchor = end) => {
-                incoming = this.rayVisual(last, end, color, s.r, 0.18, incoming, anchor);
+                incoming = this.rayVisual(s, last, end, color, s.r, 0.18, incoming, anchor);
                 last = end;
             };
             for (let step = 0; budget > 0 && step < Rift.config.caps.raySteps; step++) {
@@ -1331,6 +1335,8 @@ var Rift;
         }
         step(dt) {
             const b = this.b, a = this.a, m = a.mods, p = b.g.player, existing = b.shots.length;
+            if (m.saw && b.beams.length)
+                b.beams = b.beams.filter(beam => beam.remaining !== undefined && (beam.remaining -= dt) > 0);
             for (let i = 0; i < existing; i++) {
                 const s = b.shots[i];
                 s.life -= dt;
@@ -1448,7 +1454,7 @@ var Rift;
                     if (!to)
                         break;
                     seen.add(to.id);
-                    previous = this.rayVisual(cur, to, '#9beeff', 3, 0.21, previous);
+                    previous = this.rayVisual(s, cur, to, '#9beeff', 3, 0.21, previous);
                     b.damage(to, power * 0.72);
                     this.applyStatus(to);
                     cur = to;
@@ -1458,9 +1464,8 @@ var Rift;
                 const count = Math.min(s.root.branchesLeft, 1 + m.split);
                 for (let i = 0; i < count; i++) {
                     const side = i % 2 === 0 ? -1 : 1;
-                    const angle = (s.orbit?.angle ?? s.a) + side * Math.PI / 2;
-                    const orbitRadius = s.orbit && s.orbit.radius * (1 + side * 0.25);
-                    const child = this.shot(t, angle, s.root, 1, s.power * 0.5, orbitRadius);
+                    const angle = s.a + side * Math.PI / 2;
+                    const child = this.shot(t, angle, s.root, 1, s.power * 0.5);
                     if (!child)
                         break;
                     child.visited.add(t.id);

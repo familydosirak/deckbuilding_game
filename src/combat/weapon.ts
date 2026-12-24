@@ -14,7 +14,7 @@ namespace Rift {
         p = b.g.player,
         a = this.a,
         m = a.mods;
-      b.beams.length = 0;
+      if (!m.saw) b.beams.length = 0;
       if (!target && !m.saw) return;
       if (target && (target.x !== p.x || target.y !== p.y)) b.heading = aim(p, target);
       const root = { id: ++b.attackId, branchesLeft: config.caps.branches };
@@ -34,8 +34,7 @@ namespace Rift {
       if (!s.orbit && s.kind !== 'bolt') this.ray(s, origin, incoming);
       else this.b.shots.push(s);
     }
-    private shot(pos: Point, angle: number, root: Shot['root'], depth: number, power: number,
-      orbitRadius = config.sawOrbitRadius): Shot | undefined {
+    private shot(pos: Point, angle: number, root: Shot['root'], depth: number, power: number): Shot | undefined {
       const b = this.b,
         a = this.a,
         m = a.mods;
@@ -57,11 +56,12 @@ namespace Rift {
         power,
         kind: m.laser ? 'laser' : m.chain ? 'chain' : 'bolt',
       };
-      if (m.saw) {
+      if (m.saw && depth === 0) {
         s.r = a.size * 3;
-        const spin = a.shotSpeed * (1 + 0.25 * (m.saw - 1)) / config.sawOrbitRadius;
-        s.v = spin * orbitRadius;
-        s.orbit = { angle, radius: orbitRadius, spin };
+        const radius = config.sawOrbitRadius;
+        const spin = a.shotSpeed * (1 + 0.25 * (m.saw - 1)) / radius;
+        s.v = spin * radius;
+        s.orbit = { angle, radius, spin };
         s.life = (2 * Math.PI / spin) * (m.back ? 2 : 1);
         this.moveOrbit(s, 0);
       }
@@ -74,18 +74,19 @@ namespace Rift {
       s.y = p.y + Math.sin(o.angle) * o.radius;
       s.a = o.angle + Math.PI / 2;
     }
-    private rayVisual(from: Point, to: Point, color: string, radius: number, duration: number, previous?: Beam, endAnchor = to) {
-      const b = this.b, m = this.a.mods;
-      if (m.laser && !m.saw) {
+    private rayVisual(s: Shot, from: Point, to: Point, color: string, radius: number, duration: number, previous?: Beam, endAnchor = to) {
+      const b = this.b;
+      if (s.kind === 'laser' && !s.orbit) {
         if (from.x === to.x && from.y === to.y) return previous;
         if (b.beams.length >= config.caps.particles) return;
         const beam: Beam = { from, to: endAnchor, dx: to.x - endAnchor.x, dy: to.y - endAnchor.y,
           color, radius, previous, continues: false };
+        if (this.a.mods.saw) beam.remaining = 1 / this.a.rate;
         if (previous) previous.continues = true;
         b.beams.push(beam);
         return beam;
       } else {
-        b.visual(m.laser ? 'beam' : 'arc', from, color, radius, duration, { x2: to.x, y2: to.y });
+        b.visual(s.kind === 'laser' ? 'beam' : 'arc', from, color, radius, duration, { x2: to.x, y2: to.y });
       }
     }
     private ray(s: Shot, origin: Point, incoming?: Beam) {
@@ -98,7 +99,7 @@ namespace Rift {
       let traveled = 0, last = origin;
       const color = m.laser ? '#fd65de' : '#82eeff';
       const trace = (end: Point = { x: s.x, y: s.y }, anchor = end) => {
-        incoming = this.rayVisual(last, end, color, s.r, 0.18, incoming, anchor);
+        incoming = this.rayVisual(s, last, end, color, s.r, 0.18, incoming, anchor);
         last = end;
       };
       for (let step = 0; budget > 0 && step < config.caps.raySteps; step++) {
@@ -162,6 +163,8 @@ namespace Rift {
         m = a.mods,
         p = b.g.player,
         existing = b.shots.length;
+      if (m.saw && b.beams.length)
+        b.beams = b.beams.filter(beam => beam.remaining !== undefined && (beam.remaining -= dt) > 0);
       for (let i = 0; i < existing; i++) {
         const s = b.shots[i];
         s.life -= dt;
@@ -268,7 +271,7 @@ namespace Rift {
           const to = b.grid.closest(cur, 85 + 8 * m.chain, seen);
           if (!to) break;
           seen.add(to.id);
-          previous = this.rayVisual(cur, to, '#9beeff', 3, 0.21, previous);
+          previous = this.rayVisual(s, cur, to, '#9beeff', 3, 0.21, previous);
           b.damage(to, power * 0.72);
           this.applyStatus(to);
           cur = to;
@@ -278,9 +281,8 @@ namespace Rift {
         const count = Math.min(s.root.branchesLeft, 1 + m.split);
         for (let i = 0; i < count; i++) {
           const side = i % 2 === 0 ? -1 : 1;
-          const angle = (s.orbit?.angle ?? s.a) + side * Math.PI / 2;
-          const orbitRadius = s.orbit && s.orbit.radius * (1 + side * 0.25);
-          const child = this.shot(t, angle, s.root, 1, s.power * 0.5, orbitRadius);
+          const angle = s.a + side * Math.PI / 2;
+          const child = this.shot(t, angle, s.root, 1, s.power * 0.5);
           if (!child) break;
           child.visited.add(t.id);
           s.root.branchesLeft--;
