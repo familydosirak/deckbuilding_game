@@ -50,7 +50,7 @@ namespace Rift {
     blast: '폭발',
     split: '분열',
     bounce: '반사',
-    back: '회귀',
+    back: '부메랑',
     radial: '전방위 발사',
     ice: '둔화',
     laser: '레이저',
@@ -62,7 +62,7 @@ namespace Rift {
     return 0.8 ** stacks;
   }
   export function valueText(key: string, n: number) {
-    if (key === 'radial') return '활성';
+    if (key === 'radial' || key === 'back') return '활성';
     if (key === 'multiDamage') return Number(multishotDamageFactor(n).toPrecision(4)) + '배';
     if (key === 'crit') return '+' + Math.round(n * 100) + '%p';
     return key.endsWith('Pct') || key === 'resist'
@@ -409,7 +409,7 @@ namespace Rift {
     ['blast', '폭발', 5, 'blast', 'blast'],
     ['split', '분열', 5, 'multi', 'split'],
     ['bounce', '반사', 3, 'arrows', 'bounce'],
-    ['back', '회귀', 4, 'wing', 'back'],
+    ['back', '부메랑', 4, 'wing', 'back'],
     ['radial', '전방위 발사', 6, 'spark', { radial: 1, shots: 4 }],
     ['ice', '냉기', 4, 'ice', 'ice'],
     ['laser', '레이저', 6, 'laser', { laser: 1, rangePct: 0.5 }],
@@ -428,7 +428,7 @@ namespace Rift {
     blast: '장당 폭발 반경과 위력 증가',
     split: '명중 시 진행 방향의 좌우 90°로 분열 · 장당 갈래 수 증가',
     bounce: '장당 벽 반사 1회',
-    back: '귀환하며 재타격 · 장당 귀환 피해 증가',
+    back: '남은 관통이 없으면 명중 즉시 귀환 · 그 외에는 사거리 끝에서 귀환 · 귀환 피해는 전진 피해의 50%',
     radial: '장당 투사체 +4 · 정면 한 발을 기준으로 모든 탄을 360°에 균등하게 동시 발사',
     ice: '장당 둔화 강도 증가',
     laser: '공격 중 광선 유지 · 공격속도에 맞춰 피해 적용 · 장당 광선 피해 증가 및 사거리 +50%',

@@ -661,14 +661,13 @@ test('split rays keep their lightning or laser delivery and hit effects', () => 
       };
       const trunk = b.beams.find(beam => beam.from === p && beam.to === origin);
       const entry = pathOf(trunk);
-      assert.ok(entry.end[0] < origin.x && entry.end[1] === origin.y);
+      assert.deepEqual(entry.end, [origin.x, origin.y]);
       for (const [i, branch] of branches.entries()) {
-        assert.equal(branch.previous, trunk);
         const path = pathOf(branch);
         assert.deepEqual(path.start, entry.end);
-        assert.deepEqual(path.bend, [origin.x, origin.y]);
-        assert.equal(path.exit[0], origin.x);
-        assert.ok((i ? 1 : -1) * (path.exit[1] - origin.y) > 0);
+        assert.equal(path.bend, undefined);
+        assert.equal(path.end[0], origin.x);
+        assert.ok((i ? 1 : -1) * (path.end[1] - origin.y) > 0);
       }
       if (mods.includes('chain')) {
         const link = b.beams.find(beam => beam.from === targets[0] && beam.to === relay);
@@ -679,7 +678,21 @@ test('split rays keep their lightning or laser delivery and hit effects', () => 
       for (const branch of branches) {
         const path = pathOf(branch);
         assert.deepEqual(path.start, pathOf(trunk).end);
-        assert.deepEqual(path.bend, [origin.x, origin.y]);
+        assert.deepEqual(path.start, [origin.x, origin.y]);
+      }
+      if (mods.includes('chain')) {
+        g.gain('pierce');
+        const nearby = b.spawn('armor', { x: origin.x + 45, y: origin.y + 45 });
+        b.grid.rebuild(b.mobs);
+        b.engine.fire(origin);
+        const entry = b.beams.find(beam => beam.from === p && beam.to === origin);
+        const outgoing = b.beams.filter(beam => beam.from === origin);
+        assert.deepEqual(pathOf(entry).end, [origin.x, origin.y]);
+        assert.ok(outgoing.some(beam => beam.to === nearby));
+        for (const beam of outgoing) {
+          assert.deepEqual(pathOf(beam).start, [origin.x, origin.y]);
+          assert.equal(pathOf(beam).bend, undefined);
+        }
       }
     }
   }
@@ -1067,6 +1080,107 @@ test('sequential search, partial redraw, per-instance insight and conditional de
   assert.equal(p.gold, 5);
   unique(g);
 });
+test('boomerangs turn at displayed range and reset hit allowance on the way back', () => {
+  assert.equal(R.cards.back.name, '부메랑');
+  for (const extended of [false, true]) {
+    const g = empty();
+    g.gain('back');
+    g.gain('pierce');
+    if (extended) {
+      g.gain('longshot');
+      g.gain('accel');
+    }
+    const b = battle(g), p = g.player;
+    p.x = extended ? 900 : 400;
+    const near = b.spawn('armor', { x: p.x + 55, y: p.y });
+    b.grid.rebuild(b.mobs);
+    b.engine.fire(near);
+    const shot = b.shots[0], range = p.attack.range;
+    b.engine.step((range - 1) / shot.v);
+    assert.ok(Math.abs(shot.x - p.x - (range - 1)) < 1e-7);
+    assert.equal(shot.returning, false);
+    assert.equal(near.max - near.hp, p.attack.damage);
+    b.engine.step(1 / shot.v);
+    assert.equal(shot.returning, true);
+    assert.ok(Math.abs(shot.x - p.x - range) < 1e-7);
+    b.engine.step((range - 30) / shot.v);
+    assert.ok(Math.abs(near.max - near.hp - p.attack.damage * 1.5) < 1e-7);
+    p.y += 25;
+    b.engine.step(R.dist(shot, p) / shot.v + 0.01);
+    assert.equal(b.shots.length, 0);
+    assert.ok(R.dist(shot, p) < 1e-7);
+  }
+  for (const form of ['laser', 'chain']) {
+    const g = empty();
+    for (const id of [form, 'longshot', 'back', 'pierce']) g.gain(id);
+    const b = battle(g), p = g.player;
+    const near = b.spawn('armor', { x: p.x + 42, y: p.y });
+    b.grid.rebuild(b.mobs);
+    b.engine.fire(near);
+    const tip = p.x + p.attack.range;
+    if (form === 'laser') {
+      const outward = b.beams.find(beam => beam.from === p);
+      assert.ok(Math.abs(outward.to.x + outward.dx - tip) < 1e-7 && !outward.continues);
+      assert.ok(b.beams.some(beam => beam.from === outward.to && beam.to === p));
+    } else {
+      assert.ok(b.fx.some(f => f.kind === 'arc' && Math.abs(f.x2 - tip) < 1e-7));
+      assert.ok(b.fx.some(f => f.kind === 'arc' && Math.abs(f.x - tip) < 1e-7 && f.x2 === p.x));
+    }
+    const power = p.attack.damage * (form === 'laser' ? 1.2 : 1);
+    assert.ok(Math.abs(near.max - near.hp - power * 1.5) < 1e-7);
+  }
+});
+test('boomerangs reverse on the first unpierced hit and deal half damage on the return', () => {
+  for (const form of ['bolt', 'laser', 'chain']) {
+    for (const pierce of [0, 1, 2]) {
+      const g = empty();
+      g.gain('back');
+      g.gain('back');
+      if (form !== 'bolt') g.gain(form);
+      for (let i = 0; i < 5; i++) g.gain('longshot');
+      for (let i = 0; i < pierce; i++) g.gain('pierce');
+      const b = battle(g), p = g.player;
+      const enemies = [60, 170, 280, 390].map(distance =>
+        b.spawn('armor', { x: p.x + distance, y: p.y }));
+      b.grid.rebuild(enemies);
+      b.engine.fire(enemies[0]);
+      const stop = enemies[pierce];
+      if (form === 'bolt') {
+        const bolt = b.shots[0];
+        for (let i = 0; !bolt.returning && i < 600; i++) b.engine.step(1 / 120);
+        assert.ok(bolt.returning && R.dist(bolt, stop) <= bolt.r + stop.r + 2);
+        for (let i = 0; b.shots.length && i < 600; i++) b.engine.step(1 / 120);
+        assert.equal(b.shots.length, 0);
+        assert.ok(R.dist(bolt, p) < 1e-7);
+      } else if (form === 'laser') {
+        assert.ok(b.beams.some(beam => beam.from === p && beam.to === stop));
+        assert.ok(b.beams.some(beam => beam.from === stop && beam.to === p));
+      } else {
+        assert.ok(b.fx.some(f => f.kind === 'arc' && f.x === stop.x && f.x2 === p.x));
+      }
+      const base = p.attack.damage * (form === 'laser' ? 1.2 : 1);
+      for (const [i, enemy] of enemies.entries()) {
+        const expected = i < pierce ? 1.5 : i === pierce ? 1 : 0;
+        assert.ok(Math.abs(enemy.max - enemy.hp - base * expected) < 1e-7);
+      }
+    }
+  }
+  const g = empty();
+  g.gain('back');
+  g.gain('saw');
+  const b = battle(g), p = g.player;
+  const outer = b.spawn('armor', { x: p.x, y: p.y - R.config.sawOrbitRadius });
+  const inner = b.spawn('armor', { x: p.x, y: p.y - 35 });
+  b.grid.rebuild(b.mobs);
+  b.engine.fire();
+  const saw = b.shots[0];
+  b.engine.step(1 / 120);
+  assert.ok(saw.returning);
+  for (let i = 0; i < 100; i++) b.engine.step(1 / 120);
+  assert.equal(outer.max - outer.hp, p.attack.damage);
+  assert.equal(inner.max - inner.hp, p.attack.damage * 0.5);
+  assert.equal(b.shots.length, 0);
+});
 test('piercing, split provenance, omnidirectional count, bounce and returning trajectory', () => {
   const g = empty();
   g.gain('pierce');
@@ -1105,6 +1219,8 @@ test('piercing, split provenance, omnidirectional count, bounce and returning tr
   assert.equal(bolt.bounce, 0);
   assert.ok(Math.cos(bolt.a) < 0);
   for (let i = 0; i < 60; i++) sim.engine.step(1 / 60);
+  assert.ok(!bolt.returning);
+  for (let i = 0; i < 12; i++) sim.engine.step(1 / 60);
   assert.ok(bolt.returning);
 });
 test('invulnerability window, persistent core damage and fresh round player health', () => {

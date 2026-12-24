@@ -30,8 +30,8 @@ namespace Rift {
         this.launch(s, p);
       }
     }
-    private launch(s: Shot, origin: Point, incoming?: Beam) {
-      if (!s.orbit && s.kind !== 'bolt') this.ray(s, origin, incoming);
+    private launch(s: Shot, origin: Point) {
+      if (!s.orbit && s.kind !== 'bolt') this.ray(s, origin);
       else this.b.shots.push(s);
     }
     private shot(pos: Point, angle: number, root: Shot['root'], depth: number, power: number): Shot | undefined {
@@ -46,10 +46,11 @@ namespace Rift {
         v: a.shotSpeed,
         r: a.size,
         age: 0,
-        life: Math.max(0.65, a.range / a.shotSpeed) * (1.8 + (m.bounce || 0) * 1.8 + (m.back ? 2 : 0)),
+        life: m.back ? Infinity : Math.max(0.65, a.range / a.shotSpeed) * (1.8 + (m.bounce || 0) * 1.8),
         pierce: m.pierce || 0,
         bounce: m.bounce || 0,
         visited: new Set(),
+        outboundLeft: a.range,
         returning: false,
         root,
         depth,
@@ -74,6 +75,33 @@ namespace Rift {
       s.y = p.y + Math.sin(o.angle) * o.radius;
       s.a = o.angle + Math.PI / 2;
     }
+    private beginReturn(s: Shot, contact?: Mob) {
+      s.returning = true;
+      s.visited.clear();
+      s.turnContact = contact;
+      s.pierce = this.a.mods.pierce || 0;
+      s.life = Infinity;
+      s.a = aim(s, this.b.g.player);
+    }
+    private hitTarget(s: Shot) {
+      if (s.pierce < 0) return;
+      // A turn inside a hitbox is still the same contact until the shot has left it.
+      if (s.turnContact && dist(s, s.turnContact) > s.r + s.turnContact.r) s.turnContact = undefined;
+      return this.b.grid.near(s, s.r + 22).find(t =>
+        t !== s.turnContact && !s.visited.has(t.id) && dist(s, t) <= s.r + t.r);
+    }
+    private reflect(s: Shot) {
+      const { w, h } = config.world;
+      if (s.x <= 0 || s.x >= w) {
+        s.a = Math.PI - s.a;
+        s.x = 2 * clamp(s.x, 0, w) - s.x;
+      }
+      if (s.y <= 0 || s.y >= h) {
+        s.a = -s.a;
+        s.y = 2 * clamp(s.y, 0, h) - s.y;
+      }
+      s.bounce--;
+    }
     private rayVisual(s: Shot, from: Point, to: Point, color: string, radius: number, duration: number, previous?: Beam, endAnchor = to) {
       const b = this.b;
       if (s.kind === 'laser' && !s.orbit) {
@@ -89,28 +117,24 @@ namespace Rift {
         b.visual(s.kind === 'laser' ? 'beam' : 'arc', from, color, radius, duration, { x2: to.x, y2: to.y });
       }
     }
-    private ray(s: Shot, origin: Point, incoming?: Beam) {
+    private ray(s: Shot, origin: Point) {
       const b = this.b,
         a = this.a,
         m = a.mods;
-      let budget =
-        a.range * (1 + 0.12 * (m.shotSpeedPct || 0)) * (1.25 + (m.bounce || 0) + (m.back ? 0.8 : 0));
+      let budget = m.back ? s.outboundLeft :
+        a.range * (1 + 0.12 * (m.shotSpeedPct || 0)) * (1.25 + (m.bounce || 0));
+      const stride = m.back ? Math.max(9, (2 * budget + dist(origin, b.g.player)) / (config.caps.raySteps - 2)) : 9;
       const hit = s.visited;
-      let traveled = 0, last = origin;
+      let last = origin;
+      let incoming: Beam | undefined;
       const color = m.laser ? '#fd65de' : '#82eeff';
       const trace = (end: Point = { x: s.x, y: s.y }, anchor = end) => {
         incoming = this.rayVisual(s, last, end, color, s.r, 0.18, incoming, anchor);
         last = end;
       };
       for (let step = 0; budget > 0 && step < config.caps.raySteps; step++) {
-        const d = Math.min(9, budget);
+        const d = Math.min(stride, budget);
         budget -= d;
-        traveled += d;
-        if (m.back && !s.returning && traveled > a.range * 0.8) {
-          trace();
-          s.returning = true;
-          hit.clear();
-        }
         if (s.returning) s.a = aim(s, b.g.player);
         else if (m.home) {
           const t = b.grid.closest(s, 110, hit);
@@ -122,40 +146,36 @@ namespace Rift {
         }
         s.x += Math.cos(s.a) * d;
         s.y += Math.sin(s.a) * d;
-        if (s.x < 0 || s.x > 1000 || s.y < 0 || s.y > 500) {
-          trace();
-          if (s.bounce-- <= 0) break;
-          if (s.x < 0 || s.x > 1000) s.a = Math.PI - s.a;
-          if (s.y < 0 || s.y > 500) s.a = -s.a;
-          s.x = clamp(s.x, 0, 1000);
-          s.y = clamp(s.y, 0, 500);
+        if (s.x < 0 || s.x > config.world.w || s.y < 0 || s.y > config.world.h) {
+          if (s.bounce > 0) {
+            trace({ x: clamp(s.x, 0, config.world.w), y: clamp(s.y, 0, config.world.h) });
+            this.reflect(s);
+          } else if (!m.back) break;
         }
-        for (const t of b.grid.near(s, s.r + 22)) {
-          if (hit.has(t.id) || dist(s, t) > s.r + t.r) continue;
+        const t = this.hitTarget(s);
+        if (t) {
           hit.add(t.id);
-          // Branches start at the mob, so keep the incoming and continuing beams on that same moving point.
-          const junction = m.laser && (m.chain || (m.split && s.depth === 0 && s.root.branchesLeft > 0));
-          if (junction) trace(t);
-          this.impact(s, t, junction ? incoming : undefined);
-          if (s.pierce-- <= 0) {
-            if (m.back && !s.returning) {
-              if (!junction) trace();
-              s.returning = true;
-              hit.clear();
-              s.pierce = m.pierce || 0;
-            } else {
-              if (!junction) trace({ x: s.x, y: s.y }, m.laser ? t : undefined);
-              return;
-            }
+          const splits = m.split && s.depth === 0 && s.root.branchesLeft > 0;
+          const junction = m.laser && (m.chain || splits);
+          if (junction) {
+            trace(t);
+            // Keep the full incoming stroke at a fork, including when piercing or chaining onward.
+            if (splits) incoming = undefined;
           }
-          break;
+          this.impact(s, t, junction ? incoming : undefined);
+          if (s.pierce-- <= 0 && !m.back) {
+            if (!junction) trace({ x: s.x, y: s.y }, m.laser ? t : undefined);
+            return;
+          }
         }
-        if (s.returning && dist(s, b.g.player) <= 9) {
-          trace(m.laser ? b.g.player : undefined);
-          return;
+        if (m.back && !s.returning && (s.pierce < 0 || budget === 0)) {
+          trace(s.pierce < 0 ? t : undefined);
+          incoming = undefined;
+          this.beginReturn(s, t);
+          budget = dist(s, b.g.player);
         }
       }
-      trace();
+      trace(s.returning && budget === 0 ? b.g.player : undefined);
     }
     step(dt: number) {
       const b = this.b,
@@ -170,67 +190,54 @@ namespace Rift {
         s.life -= dt;
         s.age += dt;
         if (s.life <= 0) continue;
-        if (m.back && !s.returning && (s.orbit ? s.age > s.life : s.age > (a.range / s.v) * 0.74)) {
-          s.returning = true;
-          s.visited.clear();
-          if (s.orbit) s.pierce = m.pierce || 0;
-        }
-        if (s.returning && !s.orbit) {
-          s.a = aim(s, p);
-          if (dist(s, p) < 10) {
-            s.life = 0;
-            continue;
-          }
-        } else if (m.home && !s.returning && !s.orbit) {
+        if (m.back && s.orbit && !s.returning && s.age > s.life) this.beginReturn(s);
+        if (m.home && !s.returning && !s.orbit) {
           const target = b.grid.closest(s, a.range * 0.75, s.visited);
           if (target) s.a = turn(s.a, aim(s, target), dt * (1.25 + m.home));
         }
-        const d = s.v * dt,
-          slices = Math.max(1, Math.ceil(d / (s.r + 6)));
-        for (let j = 0; j < slices && s.life > 0; j++) {
-          if (s.orbit) {
+        let remaining = s.v * dt;
+        const stride = remaining / Math.max(1, Math.ceil(remaining / (s.r + 6)));
+        while (remaining > 1e-9 && s.life > 0) {
+          const orbiting = s.orbit && !s.returning;
+          const boomerang = m.back && !orbiting;
+          let distance = Math.min(remaining, stride);
+          if (boomerang) {
+            if (s.returning) s.a = aim(s, p);
+            distance = Math.min(distance, s.returning ? dist(s, p) : s.outboundLeft);
+          }
+          remaining -= distance;
+          if (orbiting) {
             const { w, h } = config.world;
             const inside = s.x >= 0 && s.x <= w && s.y >= 0 && s.y <= h;
-            this.moveOrbit(s, dt / slices);
+            this.moveOrbit(s, distance / s.v);
             if (s.bounce > 0 && inside && (s.x < 0 || s.x > w || s.y < 0 || s.y > h)) {
               s.bounce--;
               s.visited.clear();
             }
           } else {
-            s.x += (Math.cos(s.a) * d) / slices;
-            s.y += (Math.sin(s.a) * d) / slices;
+            s.x += Math.cos(s.a) * distance;
+            s.y += Math.sin(s.a) * distance;
+            if (boomerang && !s.returning) s.outboundLeft -= distance;
           }
           if (!s.orbit && (s.x <= 0 || s.x >= 1000 || s.y <= 0 || s.y >= 500)) {
             if (s.bounce > 0) {
-              s.bounce--;
-              if (s.x <= 0 || s.x >= 1000) s.a = Math.PI - s.a;
-              if (s.y <= 0 || s.y >= 500) s.a = -s.a;
-              s.x = clamp(s.x, 1, 999);
-              s.y = clamp(s.y, 1, 499);
+              this.reflect(s);
               s.visited.clear();
-            } else if (m.back && !s.returning) {
-              s.returning = true;
-              s.a = aim(s, p);
-              s.visited.clear();
-            } else {
+            } else if (!boomerang) {
               s.life = 0;
               break;
             }
           }
-          if (s.pierce < 0) continue;
-          const t = b.grid.near(s, s.r + 22).find(t => !s.visited.has(t.id) && dist(s, t) <= s.r + t.r);
+          const t = this.hitTarget(s);
           if (t) {
             s.visited.add(t.id);
             this.impact(s, t);
-            if (s.pierce-- <= 0) {
-              if (m.back && !s.returning) {
-                // The returning saw gets its next hit on the second lap.
-                if (s.orbit) continue;
-                s.returning = true;
-                s.visited.clear();
-                s.pierce = m.pierce || 0;
-              } else s.life = 0;
-            }
+            s.pierce--;
+            if (s.pierce < 0 && !m.back) s.life = 0;
+          }
+          if (m.back) {
+            if (!s.returning && (s.pierce < 0 || (!orbiting && s.outboundLeft < 1e-9))) this.beginReturn(s, t);
+            else if (s.returning && dist(s, p) < 1e-9) s.life = 0;
           }
         }
       }
@@ -244,12 +251,12 @@ namespace Rift {
       const b = this.b,
         a = this.a,
         m = a.mods;
+      const hitPower = s.power * (s.returning ? 0.5 : 1);
       const crit = b.g.rng() < a.crit,
         power =
           a.damage *
-          s.power *
+          hitPower *
           (m.laser ? 1 + 0.2 * m.laser : 1) *
-          (s.returning ? 1 + 0.15 * (m.back || 0) : 1) *
           (crit ? a.critDamage : 1);
       b.damage(t, power, crit);
       if (t.hp > 0) b.push(t, s.a, a.knockback * s.power);
@@ -282,11 +289,11 @@ namespace Rift {
         for (let i = 0; i < count; i++) {
           const side = i % 2 === 0 ? -1 : 1;
           const angle = s.a + side * Math.PI / 2;
-          const child = this.shot(t, angle, s.root, 1, s.power * 0.5);
+          const child = this.shot(t, angle, s.root, 1, hitPower * 0.5);
           if (!child) break;
           child.visited.add(t.id);
           s.root.branchesLeft--;
-          this.launch(child, t, incoming);
+          this.launch(child, t);
         }
       }
     }

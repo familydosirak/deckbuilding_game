@@ -23,7 +23,9 @@ namespace Rift {
     pierce: number;
     bounce: number;
     visited: Set<number>;
+    outboundLeft: number;
     returning: boolean;
+    turnContact?: Mob;
     root: { id: number; branchesLeft: number };
     depth: number;
     power: number;

@@ -126,10 +126,10 @@ const timeout = setTimeout(() => {
     for (const beam of b.beams) Rift.appendBeamPath(path, beam);
     const ctx = document.createElement('canvas').getContext('2d');
     ctx.lineWidth = 2;
-    // Both branches pass through these points inside the original square corners.
-    return [-1, 1].every(side => ctx.isPointInStroke(path, enemy.x - 8, enemy.y + side * 8))
-      && !ctx.isPointInStroke(path, enemy.x, enemy.y);
-  })()`), 'the split laser follows two curved strokes at the fork');
+    return ctx.isPointInStroke(path, enemy.x, enemy.y)
+      && [-1, 1].every(side => ctx.isPointInStroke(path, enemy.x, enemy.y + side * 8)
+        && !ctx.isPointInStroke(path, enemy.x - 8, enemy.y + side * 8));
+  })()`), 'both laser branches leave the same impact point at right angles');
   await snapshot('desktop');
   await act('codex');
   assert.equal(await ev("document.querySelectorAll('.codex-card').length"), 75);
