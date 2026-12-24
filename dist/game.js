@@ -367,7 +367,7 @@ var Rift;
         split: '명중 시 진행 방향의 좌우 90°로 분열 · 장당 갈래 수 증가',
         bounce: '장당 벽 반사 1회',
         back: '귀환하며 재타격 · 장당 귀환 피해 증가',
-        radial: '장당 투사체 +4 · 매 공격마다 모든 탄을 360°에 같은 간격으로 동시 발사',
+        radial: '장당 투사체 +4 · 정면 한 발을 기준으로 모든 탄을 360°에 균등하게 동시 발사',
         fire: '장당 화상 피해 증가',
         poison: '장당 중독 피해 증가',
         ice: '장당 둔화 강도 증가',
@@ -1151,8 +1151,6 @@ var Rift;
                 if (target || p.attack.mods.saw) {
                     this.engine.fire(target);
                     this.fireCD = 1 / p.attack.rate;
-                    if (target)
-                        this.heading = Math.atan2(target.y - p.y, target.x - p.x);
                 }
             }
             this.engine.step(dt);
@@ -1184,15 +1182,17 @@ var Rift;
             const b = this.b, p = b.g.player, a = this.a, m = a.mods;
             if (!target && !m.saw)
                 return;
+            if (target && (target.x !== p.x || target.y !== p.y))
+                b.heading = aim(p, target);
             const root = { id: ++b.attackId, branchesLeft: Rift.config.caps.branches };
             let count = Math.min(Rift.config.caps.raysPerShot, a.shots);
             if (m.radial && (m.saw || !(m.laser || m.chain)))
                 count = Math.min(count, Rift.config.caps.projectiles - b.shots.length);
-            const axis = target && (!m.saw || m.home) ? aim(p, target) : -Math.PI / 2;
+            const axis = m.radial || (target && (!m.saw || m.home)) ? b.heading : -Math.PI / 2;
             b.visual('muzzle', p, '#b5fff8', 12, 0.12);
             for (let i = 0; i < count; i++) {
-                const ang = m.radial ? (i * Math.PI * 2) / count : axis + (i - (count - 1) / 2) * 0.105;
-                const s = this.shot(p, ang, root, 0, 1);
+                const offset = m.radial ? (i * Math.PI * 2) / count : (i - (count - 1) / 2) * 0.105;
+                const s = this.shot(p, axis + offset, root, 0, 1);
                 if (!s)
                     break;
                 this.launch(s);

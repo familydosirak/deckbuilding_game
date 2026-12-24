@@ -311,7 +311,6 @@ namespace Rift {
         if (target || p.attack.mods.saw) {
           this.engine.fire(target);
           this.fireCD = 1 / p.attack.rate;
-          if (target) this.heading = Math.atan2(target.y - p.y, target.x - p.x);
         }
       }
       this.engine.step(dt);

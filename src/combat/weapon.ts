@@ -15,15 +15,16 @@ namespace Rift {
         a = this.a,
         m = a.mods;
       if (!target && !m.saw) return;
+      if (target && (target.x !== p.x || target.y !== p.y)) b.heading = aim(p, target);
       const root = { id: ++b.attackId, branchesLeft: config.caps.branches };
       let count = Math.min(config.caps.raysPerShot, a.shots);
       if (m.radial && (m.saw || !(m.laser || m.chain)))
         count = Math.min(count, config.caps.projectiles - b.shots.length);
-      const axis = target && (!m.saw || m.home) ? aim(p, target) : -Math.PI / 2;
+      const axis = m.radial || (target && (!m.saw || m.home)) ? b.heading : -Math.PI / 2;
       b.visual('muzzle', p, '#b5fff8', 12, 0.12);
       for (let i = 0; i < count; i++) {
-        const ang = m.radial ? (i * Math.PI * 2) / count : axis + (i - (count - 1) / 2) * 0.105;
-        const s = this.shot(p, ang, root, 0, 1);
+        const offset = m.radial ? (i * Math.PI * 2) / count : (i - (count - 1) / 2) * 0.105;
+        const s = this.shot(p, axis + offset, root, 0, 1);
         if (!s) break;
         this.launch(s);
       }

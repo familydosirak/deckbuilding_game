@@ -598,7 +598,7 @@ test('saws auto-fire on cooldown with no target and share the orbit even at a wa
     }
   }
 });
-test('each radial card adds four shots with identical, even spacing on every volley', () => {
+test('each radial card adds four evenly spaced shots, with the first facing forward', () => {
   for (const [copies, multi] of [[1, 0], [2, 0], [3, 2]]) {
     const g = empty();
     for (let i = 0; i < copies; i++) g.gain('radial');
@@ -607,17 +607,31 @@ test('each radial card adds four shots with identical, even spacing on every vol
     const shots = 1 + multi + 4 * copies;
     assert.equal(p.attack.shots, shots);
     const target = b.spawn('armor', { x: p.x + 90, y: p.y });
-    for (let volley = 0; volley < 4; volley++) {
+    for (const heading of [0.25, 2.1, -1.8, -0.4]) {
       b.shots = [];
-      target.y += 10;
+      target.x = p.x + 90 * Math.cos(heading);
+      target.y = p.y + 90 * Math.sin(heading);
       b.engine.fire(target);
       assert.equal(b.shots.length, shots);
+      assert.ok(Math.abs(b.heading - heading) < 1e-7);
       b.shots.forEach((s, i) => {
-        const expected = i * 2 * Math.PI / shots;
+        const expected = heading + i * 2 * Math.PI / shots;
         assert.ok(Math.abs(s.a - expected) < 1e-7);
       });
     }
   }
+  const g = empty();
+  g.gain('saw');
+  g.gain('radial');
+  const b = battle(g), p = g.player;
+  b.heading = -2.2;
+  b.engine.fire();
+  assert.equal(b.shots.length, 5);
+  b.shots.forEach((s, i) => {
+    const angle = -2.2 + i * 2 * Math.PI / 5;
+    assert.ok(Math.abs(s.x - p.x - R.config.sawOrbitRadius * Math.cos(angle)) < 1e-7);
+    assert.ok(Math.abs(s.y - p.y - R.config.sawOrbitRadius * Math.sin(angle)) < 1e-7);
+  });
 });
 test('derived attack safety, status effects and bounded projectiles', () => {
   const g = empty();
