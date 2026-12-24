@@ -367,7 +367,7 @@ var Rift;
         back: '귀환하며 재타격 · 장당 귀환 피해 증가',
         radial: '장당 투사체 +4 · 정면 한 발을 기준으로 모든 탄을 360°에 균등하게 동시 발사',
         ice: '장당 둔화 강도 증가',
-        laser: '레이저로 변형 · 장당 광선 피해 증가',
+        laser: '공격 중 광선 유지 · 공격속도에 맞춰 피해 적용 · 장당 광선 피해 증가',
         saw: '적이 없어도 톱날 자동 발사 · 분열 시 안쪽과 바깥쪽 궤도로 회전 · 중첩 시 회전 속도 증가',
         chain: '연쇄 번개로 변형 · 장당 연쇄 대상 증가',
     };
@@ -919,6 +919,7 @@ var Rift;
             this.g = g;
             this.mobs = [];
             this.shots = [];
+            this.beams = [];
             this.fx = [];
             this.grid = new NearGrid();
             this.elapsed = 0;
@@ -1131,12 +1132,16 @@ var Rift;
             }
             this.grid.rebuild(this.mobs);
             this.fireCD -= dt;
-            if (!p.dead && this.fireCD <= 0) {
+            if (p.dead)
+                this.beams.length = 0;
+            else if (this.fireCD <= 0) {
                 const target = this.grid.closest(p, p.attack.range);
                 if (target || p.attack.mods.saw) {
                     this.engine.fire(target);
                     this.fireCD = 1 / p.attack.rate;
                 }
+                else
+                    this.beams.length = 0;
             }
             this.engine.step(dt);
             this.mobs = this.mobs.filter((m) => m.hp > 0);
@@ -1145,6 +1150,8 @@ var Rift;
             this.fx = this.fx.filter((f) => f.life > 0);
             if (!this.preview && g.phase === 'battle' && this.next === g.wave.length && !this.mobs.length)
                 g.finish(this.kills);
+            if (!this.preview && g.phase !== 'battle')
+                this.beams.length = 0;
         }
     }
     Rift.Battle = Battle;
@@ -1165,6 +1172,7 @@ var Rift;
         }
         fire(target) {
             const b = this.b, p = b.g.player, a = this.a, m = a.mods;
+            b.beams.length = 0;
             if (!target && !m.saw)
                 return;
             if (target && (target.x !== p.x || target.y !== p.y))
@@ -1174,18 +1182,19 @@ var Rift;
             if (m.radial && (m.saw || !(m.laser || m.chain)))
                 count = Math.min(count, Rift.config.caps.projectiles - b.shots.length);
             const axis = m.radial || (target && (!m.saw || m.home)) ? b.heading : -Math.PI / 2;
-            b.visual('muzzle', p, '#b5fff8', 12, 0.12);
+            if (!m.laser || m.saw)
+                b.visual('muzzle', p, '#b5fff8', 12, 0.12);
             for (let i = 0; i < count; i++) {
                 const offset = m.radial ? (i * Math.PI * 2) / count : (i - (count - 1) / 2) * 0.105;
                 const s = this.shot(p, axis + offset, root, 0, 1);
                 if (!s)
                     break;
-                this.launch(s);
+                this.launch(s, p);
             }
         }
-        launch(s) {
+        launch(s, origin, incoming) {
             if (!s.orbit && s.kind !== 'bolt')
-                this.ray(s);
+                this.ray(s, origin, incoming);
             else
                 this.b.shots.push(s);
         }
@@ -1227,15 +1236,33 @@ var Rift;
             s.y = p.y + Math.sin(o.angle) * o.radius;
             s.a = o.angle + Math.PI / 2;
         }
-        ray(s) {
+        rayVisual(from, to, color, radius, duration, previous, endAnchor = to) {
+            const b = this.b, m = this.a.mods;
+            if (m.laser && !m.saw) {
+                if (from.x === to.x && from.y === to.y)
+                    return previous;
+                if (b.beams.length >= Rift.config.caps.particles)
+                    return;
+                const beam = { from, to: endAnchor, dx: to.x - endAnchor.x, dy: to.y - endAnchor.y,
+                    color, radius, previous, continues: false };
+                if (previous)
+                    previous.continues = true;
+                b.beams.push(beam);
+                return beam;
+            }
+            else {
+                b.visual(m.laser ? 'beam' : 'arc', from, color, radius, duration, { x2: to.x, y2: to.y });
+            }
+        }
+        ray(s, origin, incoming) {
             const b = this.b, a = this.a, m = a.mods;
             let budget = a.range * (1 + 0.12 * (m.shotSpeedPct || 0)) * (1.25 + (m.bounce || 0) + (m.back ? 0.8 : 0));
             const hit = s.visited;
-            let traveled = 0, last = { x: s.x, y: s.y };
+            let traveled = 0, last = origin;
             const color = m.laser ? '#fd65de' : '#82eeff';
-            const trace = () => {
-                b.visual(m.laser ? 'beam' : 'arc', last, color, s.r, 0.18, { x2: s.x, y2: s.y });
-                last = { x: s.x, y: s.y };
+            const trace = (end = { x: s.x, y: s.y }, anchor = end) => {
+                incoming = this.rayVisual(last, end, color, s.r, 0.18, incoming, anchor);
+                last = end;
             };
             for (let step = 0; budget > 0 && step < Rift.config.caps.raySteps; step++) {
                 const d = Math.min(9, budget);
@@ -1274,21 +1301,31 @@ var Rift;
                     if (hit.has(t.id) || Rift.dist(s, t) > s.r + t.r)
                         continue;
                     hit.add(t.id);
-                    this.impact(s, t);
+                    // Branches start at the mob, so keep the incoming and continuing beams on that same moving point.
+                    const junction = m.laser && (m.chain || (m.split && s.depth === 0 && s.root.branchesLeft > 0));
+                    if (junction)
+                        trace(t);
+                    this.impact(s, t, junction ? incoming : undefined);
                     if (s.pierce-- <= 0) {
                         if (m.back && !s.returning) {
-                            trace();
+                            if (!junction)
+                                trace();
                             s.returning = true;
                             hit.clear();
                             s.pierce = m.pierce || 0;
                         }
-                        else
-                            budget = 0;
+                        else {
+                            if (!junction)
+                                trace({ x: s.x, y: s.y }, m.laser ? t : undefined);
+                            return;
+                        }
                     }
                     break;
                 }
-                if (s.returning && Rift.dist(s, b.g.player) <= 9)
-                    break;
+                if (s.returning && Rift.dist(s, b.g.player) <= 9) {
+                    trace(m.laser ? b.g.player : undefined);
+                    return;
+                }
             }
             trace();
         }
@@ -1382,7 +1419,7 @@ var Rift;
             if (m.ice)
                 t.ice = 2;
         }
-        impact(s, t) {
+        impact(s, t, incoming) {
             const b = this.b, a = this.a, m = a.mods;
             const crit = b.g.rng() < a.crit, power = a.damage *
                 s.power *
@@ -1404,13 +1441,14 @@ var Rift;
             }
             if (m.chain) {
                 let cur = t;
+                let previous = incoming;
                 const seen = new Set([t.id]);
                 for (let i = 0; i < Math.min(Rift.config.caps.chains, m.chain + 1); i++) {
                     const to = b.grid.closest(cur, 85 + 8 * m.chain, seen);
                     if (!to)
                         break;
                     seen.add(to.id);
-                    b.visual(m.laser ? 'beam' : 'arc', cur, '#9beeff', 3, 0.21, { x2: to.x, y2: to.y });
+                    previous = this.rayVisual(cur, to, '#9beeff', 3, 0.21, previous);
                     b.damage(to, power * 0.72);
                     this.applyStatus(to);
                     cur = to;
@@ -1427,7 +1465,7 @@ var Rift;
                         break;
                     child.visited.add(t.id);
                     s.root.branchesLeft--;
-                    this.launch(child);
+                    this.launch(child, t, incoming);
                 }
             }
         }
@@ -1562,6 +1600,26 @@ var Rift;
 })(Rift || (Rift = {}));
 var Rift;
 (function (Rift) {
+    // Leave room on both ends of short segments for consecutive bends.
+    function beamInset(beam) {
+        const dx = beam.to.x + beam.dx - beam.from.x, dy = beam.to.y + beam.dy - beam.from.y;
+        const length = Math.hypot(dx, dy);
+        const fraction = length > 0 ? Math.min(0.4, 32 / length) : 0;
+        return { x: dx * fraction, y: dy * fraction };
+    }
+    function appendBeamPath(path, beam) {
+        const { from, to, previous } = beam;
+        const inset = beamInset(beam);
+        if (previous) {
+            const entry = beamInset(previous);
+            path.moveTo(from.x - entry.x, from.y - entry.y);
+            path.quadraticCurveTo(from.x, from.y, from.x + inset.x, from.y + inset.y);
+        }
+        else
+            path.moveTo(from.x, from.y);
+        path.lineTo(to.x + beam.dx - (beam.continues ? inset.x : 0), to.y + beam.dy - (beam.continues ? inset.y : 0));
+    }
+    Rift.appendBeamPath = appendBeamPath;
     class Field {
         moveFromScreen(x, y) {
             return this.quarterTurn ? { x: y, y: -x } : { x, y };
@@ -1719,6 +1777,53 @@ var Rift;
                     }
                     c.restore();
                 }
+                function drawRay(xx, yy, tx, ty, color, radius, arcSeed) {
+                    c.beginPath();
+                    c.moveTo(xx, yy);
+                    if (arcSeed !== undefined)
+                        for (let i = 1; i < 5; i++) {
+                            const frac = i / 5;
+                            c.lineTo(xx + (tx - xx) * frac + Math.sin(i * 4 + arcSeed * 12) * 5, yy + (ty - yy) * frac + Math.cos(i * 7 + arcSeed * 5) * 6);
+                        }
+                    c.lineTo(tx, ty);
+                    c.strokeStyle = c.shadowColor = color;
+                    c.shadowBlur = 9;
+                    c.lineWidth = radius * unit;
+                    c.stroke();
+                    c.shadowBlur = 0;
+                    c.lineWidth = 1;
+                    c.strokeStyle = '#fff3ff';
+                    c.stroke();
+                }
+                if (b.beams.length) {
+                    c.save();
+                    c.translate(x(0), y(0));
+                    c.scale(unit, unit);
+                    c.lineCap = 'round';
+                    const groups = new Map();
+                    for (const beam of b.beams) {
+                        const key = beam.color + '/' + beam.radius;
+                        let group = groups.get(key);
+                        if (!group) {
+                            group = { path: new Path2D(), color: beam.color, width: Math.max(2, beam.radius) };
+                            groups.set(key, group);
+                        }
+                        appendBeamPath(group.path, beam);
+                    }
+                    const core = new Path2D();
+                    c.shadowBlur = 9;
+                    for (const { path, color, width } of groups.values()) {
+                        c.strokeStyle = c.shadowColor = color;
+                        c.lineWidth = width;
+                        c.stroke(path);
+                        core.addPath(path);
+                    }
+                    c.shadowBlur = 0;
+                    c.strokeStyle = '#fff3ff';
+                    c.lineWidth = 1 / unit;
+                    c.stroke(core);
+                    c.restore();
+                }
                 for (const f of b.fx) {
                     const q = f.life / f.max, xx = x(f.x), yy = y(f.y);
                     c.save();
@@ -1736,23 +1841,8 @@ var Rift;
                         c.fillText(f.label, 0, fy);
                     }
                     else if (f.kind === 'beam' || f.kind === 'arc') {
-                        c.beginPath();
-                        c.moveTo(xx, yy);
-                        const tx = x(f.x2), ty = y(f.y2);
-                        if (f.kind === 'arc')
-                            for (let i = 1; i < 5; i++) {
-                                const frac = i / 5;
-                                c.lineTo(xx + (tx - xx) * frac + Math.sin(i * 4 + f.seed * 12) * 5, yy + (ty - yy) * frac + Math.cos(i * 7 + f.seed * 5) * 6);
-                            }
-                        c.lineTo(tx, ty);
-                        c.shadowColor = f.color;
-                        c.shadowBlur = 9;
-                        c.lineWidth = (f.kind === 'arc' ? 2 : Math.max(2, f.r)) * unit;
-                        c.stroke();
-                        c.shadowBlur = 0;
-                        c.lineWidth = 1;
-                        c.strokeStyle = '#fff3ff';
-                        c.stroke();
+                        const arc = f.kind === 'arc';
+                        drawRay(xx, yy, x(f.x2), y(f.y2), f.color, arc ? 2 : Math.max(2, f.r), arc ? f.seed : undefined);
                     }
                     else if (['ring', 'boom', 'shock'].includes(f.kind)) {
                         c.beginPath();

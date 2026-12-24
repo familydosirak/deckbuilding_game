@@ -1,4 +1,21 @@
 namespace Rift {
+  // Leave room on both ends of short segments for consecutive bends.
+  function beamInset(beam: Beam) {
+    const dx = beam.to.x + beam.dx - beam.from.x, dy = beam.to.y + beam.dy - beam.from.y;
+    const length = Math.hypot(dx, dy);
+    const fraction = length > 0 ? Math.min(0.4, 32 / length) : 0;
+    return { x: dx * fraction, y: dy * fraction };
+  }
+  export function appendBeamPath(path: CanvasPath, beam: Beam) {
+    const { from, to, previous } = beam;
+    const inset = beamInset(beam);
+    if (previous) {
+      const entry = beamInset(previous);
+      path.moveTo(from.x - entry.x, from.y - entry.y);
+      path.quadraticCurveTo(from.x, from.y, from.x + inset.x, from.y + inset.y);
+    } else path.moveTo(from.x, from.y);
+    path.lineTo(to.x + beam.dx - (beam.continues ? inset.x : 0), to.y + beam.dy - (beam.continues ? inset.y : 0));
+  }
   export class Field {
     canvas: HTMLCanvasElement;
     ctx: CanvasRenderingContext2D;
@@ -164,6 +181,56 @@ namespace Rift {
           }
           c.restore();
         }
+        function drawRay(xx: number, yy: number, tx: number, ty: number, color: string, radius: number, arcSeed?: number) {
+          c.beginPath();
+          c.moveTo(xx, yy);
+          if (arcSeed !== undefined)
+            for (let i = 1; i < 5; i++) {
+              const frac = i / 5;
+              c.lineTo(
+                xx + (tx - xx) * frac + Math.sin(i * 4 + arcSeed * 12) * 5,
+                yy + (ty - yy) * frac + Math.cos(i * 7 + arcSeed * 5) * 6,
+              );
+            }
+          c.lineTo(tx, ty);
+          c.strokeStyle = c.shadowColor = color;
+          c.shadowBlur = 9;
+          c.lineWidth = radius * unit;
+          c.stroke();
+          c.shadowBlur = 0;
+          c.lineWidth = 1;
+          c.strokeStyle = '#fff3ff';
+          c.stroke();
+        }
+        if (b.beams.length) {
+          c.save();
+          c.translate(x(0), y(0));
+          c.scale(unit, unit);
+          c.lineCap = 'round';
+          const groups = new Map<string, { path: Path2D; color: string; width: number }>();
+          for (const beam of b.beams) {
+            const key = beam.color + '/' + beam.radius;
+            let group = groups.get(key);
+            if (!group) {
+              group = { path: new Path2D(), color: beam.color, width: Math.max(2, beam.radius) };
+              groups.set(key, group);
+            }
+            appendBeamPath(group.path, beam);
+          }
+          const core = new Path2D();
+          c.shadowBlur = 9;
+          for (const { path, color, width } of groups.values()) {
+            c.strokeStyle = c.shadowColor = color;
+            c.lineWidth = width;
+            c.stroke(path);
+            core.addPath(path);
+          }
+          c.shadowBlur = 0;
+          c.strokeStyle = '#fff3ff';
+          c.lineWidth = 1 / unit;
+          c.stroke(core);
+          c.restore();
+        }
         for (const f of b.fx) {
           const q = f.life / f.max,
             xx = x(f.x),
@@ -182,27 +249,8 @@ namespace Rift {
             c.strokeText(f.label!, 0, fy);
             c.fillText(f.label!, 0, fy);
           } else if (f.kind === 'beam' || f.kind === 'arc') {
-            c.beginPath();
-            c.moveTo(xx, yy);
-            const tx = x(f.x2!),
-              ty = y(f.y2!);
-            if (f.kind === 'arc')
-              for (let i = 1; i < 5; i++) {
-                const frac = i / 5;
-                c.lineTo(
-                  xx + (tx - xx) * frac + Math.sin(i * 4 + f.seed * 12) * 5,
-                  yy + (ty - yy) * frac + Math.cos(i * 7 + f.seed * 5) * 6,
-                );
-              }
-            c.lineTo(tx, ty);
-            c.shadowColor = f.color;
-            c.shadowBlur = 9;
-            c.lineWidth = (f.kind === 'arc' ? 2 : Math.max(2, f.r)) * unit;
-            c.stroke();
-            c.shadowBlur = 0;
-            c.lineWidth = 1;
-            c.strokeStyle = '#fff3ff';
-            c.stroke();
+            const arc = f.kind === 'arc';
+            drawRay(xx, yy, x(f.x2!), y(f.y2!), f.color, arc ? 2 : Math.max(2, f.r), arc ? f.seed : undefined);
           } else if (['ring', 'boom', 'shock'].includes(f.kind)) {
             c.beginPath();
             c.ellipse(

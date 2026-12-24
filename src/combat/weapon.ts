@@ -14,6 +14,7 @@ namespace Rift {
         p = b.g.player,
         a = this.a,
         m = a.mods;
+      b.beams.length = 0;
       if (!target && !m.saw) return;
       if (target && (target.x !== p.x || target.y !== p.y)) b.heading = aim(p, target);
       const root = { id: ++b.attackId, branchesLeft: config.caps.branches };
@@ -21,16 +22,16 @@ namespace Rift {
       if (m.radial && (m.saw || !(m.laser || m.chain)))
         count = Math.min(count, config.caps.projectiles - b.shots.length);
       const axis = m.radial || (target && (!m.saw || m.home)) ? b.heading : -Math.PI / 2;
-      b.visual('muzzle', p, '#b5fff8', 12, 0.12);
+      if (!m.laser || m.saw) b.visual('muzzle', p, '#b5fff8', 12, 0.12);
       for (let i = 0; i < count; i++) {
         const offset = m.radial ? (i * Math.PI * 2) / count : (i - (count - 1) / 2) * 0.105;
         const s = this.shot(p, axis + offset, root, 0, 1);
         if (!s) break;
-        this.launch(s);
+        this.launch(s, p);
       }
     }
-    private launch(s: Shot) {
-      if (!s.orbit && s.kind !== 'bolt') this.ray(s);
+    private launch(s: Shot, origin: Point, incoming?: Beam) {
+      if (!s.orbit && s.kind !== 'bolt') this.ray(s, origin, incoming);
       else this.b.shots.push(s);
     }
     private shot(pos: Point, angle: number, root: Shot['root'], depth: number, power: number,
@@ -73,19 +74,32 @@ namespace Rift {
       s.y = p.y + Math.sin(o.angle) * o.radius;
       s.a = o.angle + Math.PI / 2;
     }
-    private ray(s: Shot) {
+    private rayVisual(from: Point, to: Point, color: string, radius: number, duration: number, previous?: Beam, endAnchor = to) {
+      const b = this.b, m = this.a.mods;
+      if (m.laser && !m.saw) {
+        if (from.x === to.x && from.y === to.y) return previous;
+        if (b.beams.length >= config.caps.particles) return;
+        const beam: Beam = { from, to: endAnchor, dx: to.x - endAnchor.x, dy: to.y - endAnchor.y,
+          color, radius, previous, continues: false };
+        if (previous) previous.continues = true;
+        b.beams.push(beam);
+        return beam;
+      } else {
+        b.visual(m.laser ? 'beam' : 'arc', from, color, radius, duration, { x2: to.x, y2: to.y });
+      }
+    }
+    private ray(s: Shot, origin: Point, incoming?: Beam) {
       const b = this.b,
         a = this.a,
         m = a.mods;
       let budget =
         a.range * (1 + 0.12 * (m.shotSpeedPct || 0)) * (1.25 + (m.bounce || 0) + (m.back ? 0.8 : 0));
       const hit = s.visited;
-      let traveled = 0,
-        last = { x: s.x, y: s.y };
+      let traveled = 0, last = origin;
       const color = m.laser ? '#fd65de' : '#82eeff';
-      const trace = () => {
-        b.visual(m.laser ? 'beam' : 'arc', last, color, s.r, 0.18, { x2: s.x, y2: s.y });
-        last = { x: s.x, y: s.y };
+      const trace = (end: Point = { x: s.x, y: s.y }, anchor = end) => {
+        incoming = this.rayVisual(last, end, color, s.r, 0.18, incoming, anchor);
+        last = end;
       };
       for (let step = 0; budget > 0 && step < config.caps.raySteps; step++) {
         const d = Math.min(9, budget);
@@ -118,18 +132,27 @@ namespace Rift {
         for (const t of b.grid.near(s, s.r + 22)) {
           if (hit.has(t.id) || dist(s, t) > s.r + t.r) continue;
           hit.add(t.id);
-          this.impact(s, t);
+          // Branches start at the mob, so keep the incoming and continuing beams on that same moving point.
+          const junction = m.laser && (m.chain || (m.split && s.depth === 0 && s.root.branchesLeft > 0));
+          if (junction) trace(t);
+          this.impact(s, t, junction ? incoming : undefined);
           if (s.pierce-- <= 0) {
             if (m.back && !s.returning) {
-              trace();
+              if (!junction) trace();
               s.returning = true;
               hit.clear();
               s.pierce = m.pierce || 0;
-            } else budget = 0;
+            } else {
+              if (!junction) trace({ x: s.x, y: s.y }, m.laser ? t : undefined);
+              return;
+            }
           }
           break;
         }
-        if (s.returning && dist(s, b.g.player) <= 9) break;
+        if (s.returning && dist(s, b.g.player) <= 9) {
+          trace(m.laser ? b.g.player : undefined);
+          return;
+        }
       }
       trace();
     }
@@ -214,7 +237,7 @@ namespace Rift {
       const m = this.a.mods;
       if (m.ice) t.ice = 2;
     }
-    private impact(s: Shot, t: Mob) {
+    private impact(s: Shot, t: Mob, incoming?: Beam) {
       const b = this.b,
         a = this.a,
         m = a.mods;
@@ -239,12 +262,13 @@ namespace Rift {
       }
       if (m.chain) {
         let cur = t;
+        let previous = incoming;
         const seen = new Set([t.id]);
         for (let i = 0; i < Math.min(config.caps.chains, m.chain + 1); i++) {
           const to = b.grid.closest(cur, 85 + 8 * m.chain, seen);
           if (!to) break;
           seen.add(to.id);
-          b.visual(m.laser ? 'beam' : 'arc', cur, '#9beeff', 3, 0.21, { x2: to.x, y2: to.y });
+          previous = this.rayVisual(cur, to, '#9beeff', 3, 0.21, previous);
           b.damage(to, power * 0.72);
           this.applyStatus(to);
           cur = to;
@@ -260,7 +284,7 @@ namespace Rift {
           if (!child) break;
           child.visited.add(t.id);
           s.root.branchesLeft--;
-          this.launch(child);
+          this.launch(child, t, incoming);
         }
       }
     }

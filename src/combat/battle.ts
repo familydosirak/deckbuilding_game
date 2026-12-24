@@ -41,6 +41,11 @@ namespace Rift {
     label?: string;
     seed: number;
   };
+  export type Beam = {
+    from: Point; to: Point; dx: number; dy: number; color: string; radius: number;
+    previous?: Beam;
+    continues: boolean;
+  };
   export class NearGrid {
     private cells = new Map<number, Mob[]>();
     private size = 65;
@@ -82,6 +87,7 @@ namespace Rift {
   export class Battle {
     mobs: Mob[] = [];
     shots: Shot[] = [];
+    beams: Beam[] = [];
     fx: Visual[] = [];
     grid = new NearGrid();
     elapsed = 0;
@@ -286,12 +292,13 @@ namespace Rift {
       }
       this.grid.rebuild(this.mobs);
       this.fireCD -= dt;
-      if (!p.dead && this.fireCD <= 0) {
+      if (p.dead) this.beams.length = 0;
+      else if (this.fireCD <= 0) {
         const target = this.grid.closest(p, p.attack.range);
         if (target || p.attack.mods.saw) {
           this.engine.fire(target);
           this.fireCD = 1 / p.attack.rate;
-        }
+        } else this.beams.length = 0;
       }
       this.engine.step(dt);
       this.mobs = this.mobs.filter((m) => m.hp > 0);
@@ -299,6 +306,7 @@ namespace Rift {
       this.fx = this.fx.filter((f) => f.life > 0);
       if (!this.preview && g.phase === 'battle' && this.next === g.wave.length && !this.mobs.length)
         g.finish(this.kills);
+      if (!this.preview && g.phase !== 'battle') this.beams.length = 0;
     }
   }
 }

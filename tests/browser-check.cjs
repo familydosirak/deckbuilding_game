@@ -113,6 +113,23 @@ const timeout = setTimeout(() => {
   assert.ok(await ev("document.querySelector('.hand-card[data-card=coin] img').src.endsWith('/copper.png')"));
   assert.equal(await ev("document.querySelectorAll('.hand-card').length"), 5);
   await wait(500);
+  assert.ok(await ev(`(() => {
+    const game = new Rift.Game(() => 0.5);
+    game.gain('laser');
+    game.gain('split');
+    game.start();
+    const b = new Rift.Battle(game), p = game.player;
+    const enemy = b.spawn('armor', { x: p.x + 100, y: p.y });
+    b.grid.rebuild(b.mobs);
+    b.engine.fire(enemy);
+    const path = new Path2D();
+    for (const beam of b.beams) Rift.appendBeamPath(path, beam);
+    const ctx = document.createElement('canvas').getContext('2d');
+    ctx.lineWidth = 2;
+    // Both branches pass through these points inside the original square corners.
+    return [-1, 1].every(side => ctx.isPointInStroke(path, enemy.x - 8, enemy.y + side * 8))
+      && !ctx.isPointInStroke(path, enemy.x, enemy.y);
+  })()`), 'the split laser follows two curved strokes at the fork');
   await snapshot('desktop');
   await act('codex');
   assert.equal(await ev("document.querySelectorAll('.codex-card').length"), 75);

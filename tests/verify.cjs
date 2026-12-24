@@ -525,6 +525,46 @@ test('each multishot card compounds hit damage independently of other extra proj
     assert.ok(Math.abs(target.max - target.hp - hitDamage) < 1e-8);
   }
 });
+test('laser beams track moving endpoints between attack ticks without dealing extra damage', () => {
+  for (const fast of [false, true]) {
+    const g = empty();
+    g.gain('laser');
+    if (fast) g.gain('ring');
+    const b = battle(g), p = g.player;
+    b.preview = true;
+    const target = b.spawn('boss', { x: p.x + 110, y: p.y });
+    const dt = 1 / 120;
+    const step = () => b.step(dt / R.config.combatPace, { x: 0, y: 0.2 });
+    step();
+    const beam = b.beams[0], hp = target.hp;
+    assert.equal(b.beams.length, 1);
+    assert.equal(beam.from, p);
+    assert.equal(beam.to, target);
+    assert.equal(target.max - hp, p.attack.damage * 1.2);
+    const initialY = beam.from.y, initialX = beam.to.x;
+    for (let ticks = 1; ticks * dt < 1 / p.attack.rate; ticks++) {
+      step();
+      assert.equal(b.beams[0], beam);
+      assert.equal(target.hp, hp);
+      assert.equal(b.attackId, 1);
+    }
+    assert.ok(beam.from.y > initialY && beam.to.x > initialX);
+    step();
+    assert.equal(b.attackId, 2);
+    assert.equal(b.beams.length, 1);
+    assert.equal(hp - target.hp, p.attack.damage * 1.2);
+    target.x = p.x + p.attack.range + 50;
+    for (let ticks = 0; ticks <= Math.ceil(1 / (dt * p.attack.rate)); ticks++) step();
+    assert.equal(b.beams.length, 0);
+    assert.equal(b.attackId, 2);
+    target.x = p.x + 80;
+    step();
+    assert.equal(b.beams.length, 1);
+    p.dead = 1;
+    step();
+    assert.equal(b.beams.length, 0);
+  }
+});
 test('one homing card caps projectile turning at 2.25 radians per second and ray turning at 0.02 per step', () => {
   for (const laser of [false, true]) {
     const g = empty();
@@ -536,9 +576,10 @@ test('one homing card caps projectile turning at 2.25 radians per second and ray
     b.grid.rebuild([initial, nearer]);
     b.engine.fire(initial);
     if (laser) {
-      const segment = b.fx.find(f => f.kind === 'beam' && f.x2 !== f.x);
+      const segment = b.beams[0];
       assert.ok(segment);
-      assert.ok(Math.abs(Math.atan2(segment.y2 - segment.y, segment.x2 - segment.x) - 0.02) < 1e-7);
+      assert.ok(Math.abs(Math.atan2(segment.to.y + segment.dy - segment.from.y,
+        segment.to.x + segment.dx - segment.from.x) - 0.02) < 1e-7);
     } else {
       b.engine.step(1 / 60);
       assert.ok(Math.abs(b.shots[0].a - 2.25 / 60) < 1e-7);
@@ -562,7 +603,8 @@ test('all eight combinations hit targets and generate matching shots, rays or ar
       assert.ok(b.shots[0].orbit);
       assert.equal(b.shots[0].kind, mask & 1 ? 'laser' : mask & 4 ? 'chain' : 'bolt');
     }
-    else if (mask) assert.ok(b.fx.some((f) => f.kind === (mask & 1 ? 'beam' : 'arc')));
+    else if (mask & 1) assert.ok(b.beams.length);
+    else if (mask & 4) assert.ok(b.fx.some((f) => f.kind === 'arc'));
     else assert.equal(b.shots[0].kind, 'bolt');
     for (let i = 0; i < 50; i++) b.engine.step(1 / 60);
     assert.ok(m1.hp < m1.max, 'mask ' + mask);
@@ -583,11 +625,45 @@ test('split rays keep their lightning or laser delivery and hit effects', () => 
     b.grid.rebuild(b.mobs);
     b.engine.fire(origin);
     assert.equal(b.shots.length, 0);
-    const effect = mods.includes('laser') ? 'beam' : 'arc';
-    assert.equal(b.fx.filter(f => f.kind === effect && f.x === origin.x && f.y === origin.y).length, 2);
+    const branches = mods.includes('laser') ? b.beams.filter(s => s.from === origin && s.color === '#fd65de')
+      : b.fx.filter(f => f.kind === 'arc' && f.x === origin.x && f.y === origin.y);
+    assert.equal(branches.length, 2);
     assert.ok(Math.abs(origin.max - origin.hp - g.player.attack.damage * (mods.includes('laser') ? 1.2 : 1)) < 1e-8);
     assert.ok(targets.every(t => t.hp < t.max && t.ice > 0), mods.join('+'));
     if (mods.includes('chain')) assert.ok(relay.hp < relay.max && relay.ice > 0);
+    if (mods.includes('laser')) {
+      const pathOf = (beam) => {
+        const path = {};
+        R.appendBeamPath({
+          moveTo: (x, y) => { path.start = [x, y]; },
+          quadraticCurveTo: (x, y, tx, ty) => { path.bend = [x, y]; path.exit = [tx, ty]; },
+          lineTo: (x, y) => { path.end = [x, y]; },
+        }, beam);
+        return path;
+      };
+      const trunk = b.beams.find(beam => beam.from === p && beam.to === origin);
+      const entry = pathOf(trunk);
+      assert.ok(entry.end[0] < origin.x && entry.end[1] === origin.y);
+      for (const [i, branch] of branches.entries()) {
+        assert.equal(branch.previous, trunk);
+        const path = pathOf(branch);
+        assert.deepEqual(path.start, entry.end);
+        assert.deepEqual(path.bend, [origin.x, origin.y]);
+        assert.equal(path.exit[0], origin.x);
+        assert.ok((i ? 1 : -1) * (path.exit[1] - origin.y) > 0);
+      }
+      if (mods.includes('chain')) {
+        const link = b.beams.find(beam => beam.from === targets[0] && beam.to === relay);
+        assert.equal(link.previous, branches[0]);
+        assert.deepEqual(pathOf(link).start, pathOf(branches[0]).end);
+      }
+      origin.y += 17;
+      for (const branch of branches) {
+        const path = pathOf(branch);
+        assert.deepEqual(path.start, pathOf(trunk).end);
+        assert.deepEqual(path.bend, [origin.x, origin.y]);
+      }
+    }
   }
 });
 test('saws split at right angles onto inner and outer orbits that follow the player', () => {
