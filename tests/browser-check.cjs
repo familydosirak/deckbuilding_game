@@ -285,6 +285,14 @@ const timeout = setTimeout(() => {
   await act('preview');
   assert.ok(await ev("!!document.querySelector('.test-flag')"));
   await act('preview');
+  await ev(`(() => {
+    const step = Rift.Battle.prototype.step;
+    Rift.Battle.prototype.step = function (...args) {
+      window.observedBattle = this;
+      Rift.Battle.prototype.step = step;
+      return step.apply(this, args);
+    };
+  })()`);
   await act('start');
   assert.ok(await ev("document.body.classList.contains('combat')"));
   assert.equal(await ev("getComputedStyle(document.querySelector('#hand')).display"), 'none');
@@ -296,13 +304,40 @@ const timeout = setTimeout(() => {
     windowsVirtualKeyCode: 68,
   });
   await wait(300);
+  const cover = await call('Target.createTarget', { url: 'about:blank', background: true });
+  const switchTo = async (targetId, hidden) => {
+    await call('Target.activateTarget', { targetId });
+    for (let i = 0; i < 30 && (await ev('document.hidden')) !== hidden; i++) await wait(50);
+    assert.equal(await ev('document.hidden'), hidden);
+  };
+  const elapsed = () => ev('window.observedBattle.elapsed');
+  const clockOffset = () => ev('performance.now() / 1000 - window.observedBattle.elapsed');
+  const beforeHideOffset = await clockOffset();
+  await switchTo(cover.targetId, true);
+  const away = await elapsed();
+  for (let i = 0; i < 40 && (await elapsed()) < away + 0.8; i++) await wait(100);
+  assert.ok((await elapsed()) >= away + 0.8, 'combat advances in the hidden tab');
+  const stoppedX = await ev('window.observedBattle.g.player.x');
+  await send('Page.setWebLifecycleState', { state: 'frozen' });
+  await wait(1250);
+  await send('Page.setWebLifecycleState', { state: 'active' });
+  await switchTo(page.targetId, false);
+  for (let i = 0; i < 40 && Math.abs((await clockOffset()) - beforeHideOffset) > 0.15; i++) await wait(50);
+  assert.ok(Math.abs((await clockOffset()) - beforeHideOffset) < 0.15, 'combat accounts for suspended time exactly once');
+  assert.ok(Math.abs((await ev('window.observedBattle.g.player.x')) - stoppedX) < 1, 'hidden tab releases held movement');
+  assert.ok(await ev("!document.querySelector('.center-msg')"));
   await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'd', code: 'KeyD', windowsVirtualKeyCode: 68 });
   await act('pause');
   assert.ok(await ev("!!document.querySelector('.center-msg .primary')"));
   const hudTime = "document.querySelector('[aria-label=\"경과 시간\"]').textContent.trim()";
   const pausedTime = await ev(hudTime);
+  const pausedCombat = await elapsed();
+  await switchTo(cover.targetId, true);
   await wait(1100);
+  await switchTo(page.targetId, false);
+  assert.equal(await elapsed(), pausedCombat);
   assert.equal(await ev(hudTime), pausedTime);
+  await call('Target.closeTarget', { targetId: cover.targetId });
   await act('pause');
   await snapshot('battle');
   await act('settings');
@@ -470,7 +505,7 @@ const timeout = setTimeout(() => {
   await act('preview');
   assert.deepEqual(errors, []);
   console.log(
-    'PASS Chromium prep, purchase, card choice, inventory, preview, combat, pause, final wave victory, reset, touch details, six responsive sizes, zero runtime exceptions.',
+    'PASS Chromium prep, purchase, card choice, inventory, preview, combat, hidden tab, freeze recovery, manual pause, final wave victory, reset, touch details, six responsive sizes, zero runtime exceptions.',
   );
 })()
   .catch((err) => {

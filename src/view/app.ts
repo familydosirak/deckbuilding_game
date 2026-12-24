@@ -17,7 +17,8 @@ namespace Rift {
     detailId = '';
     previousGold = 0;
     private focusTrigger: HTMLElement | null = null;
-    lastTime = 0;
+    private lastTime = performance.now();
+    private backgroundTimer?: number;
     acc = 0;
     lastHud = 0;
     toastUntil = 0;
@@ -112,25 +113,6 @@ namespace Rift {
         }
       });
       document.addEventListener('keyup', (e) => this.keys.delete(e.key.toLowerCase()));
-      window.addEventListener('blur', () => {
-        this.keys.clear();
-        this.touch = { x: 0, y: 0 };
-        if (this.g.phase === 'battle' && !this.paused) {
-          this.paused = true;
-          this.render();
-        }
-      });
-      document.addEventListener('visibilitychange', () => {
-        this.lastTime = 0;
-        if (document.hidden) {
-          this.keys.clear();
-          this.acc = 0;
-          if (this.g.phase === 'battle') {
-            this.paused = true;
-            this.render();
-          }
-        }
-      });
       document.addEventListener('pointerover', (e) => {
         const el = (e.target as HTMLElement).closest<HTMLElement>('[data-card]');
         if (el && e.pointerType !== 'touch') this.tooltip(el);
@@ -161,6 +143,17 @@ namespace Rift {
       };
       field.addEventListener('pointerup', release);
       field.addEventListener('pointercancel', release);
+      field.addEventListener('lostpointercapture', release);
+      const releaseInput = () => {
+        this.keys.clear();
+        release();
+      };
+      window.addEventListener('blur', releaseInput);
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden) releaseInput();
+        this.syncBackgroundTimer();
+        this.tick();
+      });
       document.addEventListener('change', (e) => {
         const target = e.target as HTMLInputElement;
         if (target.id === 'dbg-card') this.detailId = target.value;
@@ -193,13 +186,15 @@ namespace Rift {
       this.touch = { x: 0, y: 0 };
       this.hideTip();
       this.renderModal();
+      this.syncBackgroundTimer();
     }
     close() {
       if (this.g.choice) return;
       this.hideTip();
       this.modal = '';
-      this.lastTime = 0;
+      this.lastTime = performance.now();
       this.renderModal();
+      this.syncBackgroundTimer();
       if (this.focusTrigger?.isConnected) this.focusTrigger.focus({ preventScroll: true });
       this.focusTrigger = null;
     }
@@ -216,6 +211,7 @@ namespace Rift {
       this.renderModal();
       this.flush();
       this.hideTip();
+      this.syncBackgroundTimer();
     }
     foldButton(panel: string, icon: string, title: string, contentId: string) {
       return `<button type="button" class="fold" data-act="fold-${panel}" aria-controls="${contentId}" aria-expanded="true">${ic(icon, 16)}<strong>${title}</strong>${ic('chevron', 12)}</button>`;
@@ -450,7 +446,7 @@ namespace Rift {
           }
         case 'start':
           if (g.start()) {
-            this.lastTime = 0;
+            this.lastTime = performance.now();
             this.acc = 0;
             this.preview = null;
             this.battle = new Battle(g);
@@ -471,7 +467,7 @@ namespace Rift {
         case 'pause':
           if (g.phase === 'battle') {
             this.paused = !this.paused;
-            this.lastTime = 0;
+            this.lastTime = performance.now();
             this.keys.clear();
             this.render();
           }
@@ -588,7 +584,7 @@ namespace Rift {
       b.preview = true;
       this.preview = b;
       this.acc = 0;
-      this.lastTime = 0;
+      this.lastTime = performance.now();
       this.targets(b);
       this.render();
     }
@@ -674,22 +670,34 @@ namespace Rift {
       );
       ani.onfinish = () => img.remove();
     }
-    frame = (now: number) => {
-      const dt = (now - (this.lastTime || now)) / 1000;
+    private get simulating() {
+      return !this.paused && !this.modal && !this.g.choice &&
+        ((this.g.phase === 'battle' && !!this.battle) || this.g.phase === 'clear' || !!this.preview);
+    }
+    private syncBackgroundTimer() {
+      if (document.hidden && this.simulating) {
+        this.backgroundTimer ??= window.setInterval(this.tick, 250);
+      } else if (this.backgroundTimer !== undefined) {
+        window.clearInterval(this.backgroundTimer);
+        this.backgroundTimer = undefined;
+      }
+    }
+    private tick = () => {
+      const now = performance.now();
+      const dt = (now - this.lastTime) / 1000;
       this.lastTime = now;
       const g = this.g,
         phase = g.phase;
-      if (!document.hidden && !this.paused && !this.modal && !g.choice && (this.battle || this.preview)) {
+      if (this.simulating) {
         this.acc += dt;
         const tickRate = 60 * config.combatPace * g.speed;
-        const due = Math.floor(this.acc * tickRate);
-        const duration = due / tickRate;
-        this.acc -= duration;
-        // Bound catch-up work after a slow frame while accounting for all active wall time.
-        const steps = Math.min(due, 120);
-        const realSeconds = due > steps ? duration / steps : 1 / tickRate;
+        const realSeconds = 1 / tickRate;
         const waveSeconds = realSeconds * g.speed;
+        // Replay delayed ticks at their normal size. Keep any remaining time for the next callback.
+        const deadline = now + (document.hidden ? 50 : 14);
+        const steps = Math.floor(this.acc * tickRate);
         for (let i = 0; i < steps; i++) {
+          this.acc -= realSeconds;
           if (g.phase === 'clear') g.advance(realSeconds);
           else if (g.phase === 'battle' && this.battle) {
             const x =
@@ -710,6 +718,11 @@ namespace Rift {
               this.overlay();
             }
           }
+          if (!this.simulating) {
+            this.acc = 0;
+            break;
+          }
+          if ((i + 1) % 60 === 0 && performance.now() >= deadline) break;
         }
       }
       if (phase !== g.phase) {
@@ -719,11 +732,15 @@ namespace Rift {
           this.togglePanel('hand', true);
         }
         this.render();
-      } else if (g.phase !== 'prep' && now - this.lastHud > 160) {
+      } else if (!document.hidden && g.phase !== 'prep' && now - this.lastHud > 160) {
         this.hud();
         this.fieldChrome();
         this.overlay();
         this.lastHud = now;
+      }
+      if (document.hidden) {
+        this.syncBackgroundTimer();
+        return;
       }
       if (
         this.sound &&
@@ -737,6 +754,9 @@ namespace Rift {
       }
       if (now > this.toastUntil) this.el('toast').classList.remove('show');
       this.field.draw(g, this.preview || this.battle, Math.min(dt, 0.1));
+    };
+    frame = () => {
+      if (!document.hidden) this.tick();
       requestAnimationFrame(this.frame);
     };
   }
