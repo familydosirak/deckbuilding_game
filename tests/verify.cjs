@@ -778,10 +778,12 @@ test('saw hits release ordinary side shots, laser rays or lightning instead of m
   assert.equal(mob.max - mob.hp, p.attack.damage);
 });
 test('saws auto-fire on cooldown with no target and share the orbit even at a wall', () => {
-  for (const saw of [false, true]) {
+  for (const [copies, volleys] of [[0, 0], [1, 7], [2, 9]]) {
     const g = empty();
-    if (saw) for (const id of ['saw', 'laser', 'home', 'bounce', 'back', 'multi']) g.gain(id);
+    for (const id of ['laser', 'home', 'bounce', 'back', 'multi']) g.gain(id);
+    for (let i = 0; i < copies; i++) g.gain('saw');
     const b = battle(g), p = g.player;
+    assert.equal(p.attack.rate, R.config.base.rate * (1 + copies * 0.5));
     g.wave = [{ type: 'grunt', time: 30 }];
     p.x = p.y = 18;
     for (let i = 0; i < 150; i++) {
@@ -792,12 +794,12 @@ test('saws auto-fire on cooldown with no target and share the orbit even at a wa
       }
     }
     assert.equal(b.mobs.length, 0);
-    assert.equal(b.attackId, saw ? 5 : 0);
-    if (saw) {
+    assert.equal(b.attackId, volleys);
+    if (copies) {
       p.dead = 1;
       b.fireCD = 0;
       b.step(1 / 120);
-      assert.equal(b.attackId, 5);
+      assert.equal(b.attackId, volleys);
     }
   }
 });

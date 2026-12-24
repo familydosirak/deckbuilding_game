@@ -350,7 +350,7 @@ var Rift;
         ['radial', '전방위 발사', 6, 'spark', { radial: 1, shots: 4 }],
         ['ice', '냉기', 4, 'ice', 'ice'],
         ['laser', '레이저', 6, 'laser', { laser: 1, rangePct: 0.5 }],
-        ['saw', '톱날', 5, 'saw', 'saw'],
+        ['saw', '톱날', 5, 'saw', { saw: 1, ratePct: 0.5 }],
         ['chain', '연쇄 번개', 6, 'bolt', 'chain'],
     ];
     forms.forEach(([id, name, price, icon, effect]) => add(id, name, price, mod, icon, '', [], typeof effect === 'string' ? { [effect]: 1 } : effect));
@@ -368,7 +368,7 @@ var Rift;
         radial: '장당 투사체 +4 · 정면 한 발을 기준으로 모든 탄을 360°에 균등하게 동시 발사',
         ice: '장당 둔화 강도 증가',
         laser: '공격 중 광선 유지 · 공격속도에 맞춰 피해 적용 · 장당 광선 피해 증가 및 사거리 +50%',
-        saw: '적이 없어도 톱날 자동 발사 · 분열 공격은 회전 궤도를 벗어나 진행 방향의 좌우 90°로 발사 · 중첩 시 회전 속도 증가',
+        saw: '장당 공격속도 +50% · 적이 없어도 톱날 자동 발사 · 분열 공격은 진행 방향의 좌우 90°로 발사 · 중첩 시 회전 속도 증가',
         chain: '연쇄 번개로 변형 · 장당 연쇄 대상 증가',
     };
 })(Rift || (Rift = {}));
