@@ -49,7 +49,7 @@ namespace Rift {
           '</div>';
       }
       const valid = e.op === 'spend' || app.chosen.length >= ch.min,
-        destructive = ['remove', 'salvage', 'alchemy'].includes(e.action!);
+        destructive = ['remove', 'salvage', 'alchemy', 'sacrifice'].includes(e.action!);
       let confirmLabel = '선택 확정';
       if (destructive) confirmLabel = '선택한 카드 영구 제거';
       if (e.action === 'forge') confirmLabel = '선택한 카드 변환';
@@ -141,13 +141,7 @@ namespace Rift {
         (p.pending.draw || 0) +
         '장 · 골드 +' +
         (p.pending.gold || 0) +
-        ' · 첫 구매 할인 ' +
-        (p.pending.discount || 0) +
-        '골드 · 보관 ' +
-        z.reserve.length +
-        '장</p><p>현재 첫 구매 할인 ' +
-        p.discount +
-        '골드 · 대기 중인 메아리 ' +
+        '</p><p>대기 중인 메아리 ' +
         p.echo +
         '회 · 대기 중인 시간 역행 ' +
         p.rewind +
@@ -159,7 +153,7 @@ namespace Rift {
       <h3>${ic('cards')} 준비 단계</h3><p>매 라운드 5장을 뽑습니다. 동전을 눌러 골드를 얻고 상점 카드를 구매하세요. 남은 골드는 전투를 시작하면 사라집니다.</p>
       <p>카드를 누르면 태그와 효과를 확인하고 구매하거나 사용할 수 있습니다. 보유 효과는 구매한 순간부터 적용되며 같은 카드를 모으면 중첩됩니다.</p>
       <h3>${ic('aim')} 전투 단계</h3><p>WASD 또는 방향키로 이동합니다. 터치 화면에서는 전장을 누른 채 끌어 이동하세요. 사거리 안에서 가장 가까운 적을 자동으로 공격합니다.</p>
-      <p>모든 예정 적을 처치하면 다음 라운드가 시작됩니다. 플레이어는 쓰러진 뒤 ${config.respawn}초 후 부활합니다. 5라운드마다 보스가 출현합니다.</p>
+      <p>모든 예정 적을 처치하면 다음 라운드가 시작됩니다. 플레이어는 쓰러진 뒤 ${config.respawn}초 후 부활합니다. 첫 보스는 ${config.wave.firstBossRound}라운드에 등장하고, 이후 ${config.wave.bossEvery}라운드마다 등장합니다.</p>
       <h3>${ic('keyboard')} 단축키</h3><p>1–9 손패 사용 · Space 전투 일시정지 · Esc 창 닫기 · F2 개발자 패널</p></div>`;
     } else if (app.modal === 'settings') {
       title = '게임 설정';
@@ -195,8 +189,11 @@ namespace Rift {
           price +
           '골드로 구매</button></div>';
       }
-      if (t?.act === 'hand' && cards[app.detailId].use.length)
-        body += '<div class="dialog-bottom">' + button('detail-do', '카드 사용', 'primary') + '</div>';
+      if (t?.act === 'hand' && cards[app.detailId].use.length) {
+        const card = p.zones.hand.find((c) => c.uid === t.index);
+        const disabled = card && g.canPlay(card) ? '' : ' disabled';
+        body += `<div class="dialog-bottom"><button data-act="detail-do" class="primary"${disabled}>카드 사용</button></div>`;
+      }
     } else if (app.modal === 'wave') {
       title = '웨이브 ' + pad(g.round) + ' 적 구성';
       const battle = app.battle,

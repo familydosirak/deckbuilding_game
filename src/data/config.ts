@@ -1,19 +1,18 @@
 namespace Rift {
   export type Phase = 'prep' | 'battle' | 'clear' | 'lost' | 'won';
-  export type Zone = 'deck' | 'hand' | 'used' | 'discard' | 'reserve' | 'removed';
-  export const activeZones: Zone[] = ['deck', 'hand', 'used', 'discard', 'reserve'];
+  export type Zone = 'deck' | 'hand' | 'used' | 'discard' | 'removed';
+  export const activeZones: Zone[] = ['deck', 'hand', 'used', 'discard'];
   export const zoneNames: Record<Zone, string> = {
     deck: '드로우 덱',
     hand: '손패',
     used: '사용 영역',
     discard: '버린 더미',
-    reserve: '보관 영역',
     removed: '영구 제거',
   };
   export const config = {
     rounds: 40,
     combatPace: 1.7,
-    sawOrbitRadius: 64,
+    sawOrbitRadius: 80,
     handSize: 5,
     coreHp: 300,
     respawn: 5,
@@ -54,12 +53,13 @@ namespace Rift {
       squadSize: 4,
       firstDuration: 92,
       durationGrowth: 1.1,
-      bossEvery: 5,
+      firstBossRound: 10,
+      bossEvery: 10,
       healthGrowth: 0.064,
       damageGrowth: 0.04,
     },
     shopPool: null as string[] | null,
-    shop: { fixed: ['silver', 'gold', 'mana'], randomSlots: 5, rerollCost: 1 },
+    shop: { fixed: ['coin', 'silver', 'gold', 'mana', 'sword'], randomSlots: 5, rerollCost: 1 },
     clearTime: 3,
   };
   export const enemies = {
@@ -131,7 +131,7 @@ namespace Rift {
   }
   export function waveCounts(round: number, countMultiplier = 1) {
     const w = config.wave;
-    const bosses = round % w.bossEvery === 0 ? 1 : 0;
+    const bosses = round >= w.firstBossRound && (round - w.firstBossRound) % w.bossEvery === 0 ? 1 : 0;
     const fullCount = Math.round((w.firstCount + w.growth * (round - 1) + bosses) * w.baseMultiplier);
     const base = round <= 20 ? Math.round(fullCount * 0.75) : fullCount;
     return { bosses, total: Math.max(bosses, Math.round(base * countMultiplier)) };

@@ -100,7 +100,7 @@ namespace Rift {
         else if (m.home) {
           const t = b.grid.closest(s, 110, hit);
           if (t) {
-            const next = turn(s.a, aim(s, t), 0.04 * m.home);
+            const next = turn(s.a, aim(s, t), 0.02 * m.home);
             if (Math.abs(next - s.a) > 0.018) trace();
             s.a = next;
           }
@@ -157,7 +157,7 @@ namespace Rift {
           }
         } else if (m.home && !s.returning && !s.orbit) {
           const target = b.grid.closest(s, a.range * 0.75, s.visited);
-          if (target) s.a = turn(s.a, aim(s, target), dt * (2.5 + 2 * m.home));
+          if (target) s.a = turn(s.a, aim(s, target), dt * (1.25 + m.home));
         }
         const d = s.v * dt,
           slices = Math.max(1, Math.ceil(d / (s.r + 6)));
@@ -212,8 +212,6 @@ namespace Rift {
     }
     private applyStatus(t: Mob) {
       const m = this.a.mods;
-      if (m.fire) t.fire = 2;
-      if (m.poison) t.poison = 4;
       if (m.ice) t.ice = 2;
     }
     private impact(s: Shot, t: Mob) {

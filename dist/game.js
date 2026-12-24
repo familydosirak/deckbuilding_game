@@ -1,19 +1,18 @@
 "use strict";
 var Rift;
 (function (Rift) {
-    Rift.activeZones = ['deck', 'hand', 'used', 'discard', 'reserve'];
+    Rift.activeZones = ['deck', 'hand', 'used', 'discard'];
     Rift.zoneNames = {
         deck: '드로우 덱',
         hand: '손패',
         used: '사용 영역',
         discard: '버린 더미',
-        reserve: '보관 영역',
         removed: '영구 제거',
     };
     Rift.config = {
         rounds: 40,
         combatPace: 1.7,
-        sawOrbitRadius: 64,
+        sawOrbitRadius: 80,
         handSize: 5,
         coreHp: 300,
         respawn: 5,
@@ -54,12 +53,13 @@ var Rift;
             squadSize: 4,
             firstDuration: 92,
             durationGrowth: 1.1,
-            bossEvery: 5,
+            firstBossRound: 10,
+            bossEvery: 10,
             healthGrowth: 0.064,
             damageGrowth: 0.04,
         },
         shopPool: null,
-        shop: { fixed: ['silver', 'gold', 'mana'], randomSlots: 5, rerollCost: 1 },
+        shop: { fixed: ['coin', 'silver', 'gold', 'mana', 'sword'], randomSlots: 5, rerollCost: 1 },
         clearTime: 3,
     };
     Rift.enemies = {
@@ -130,7 +130,7 @@ var Rift;
     Rift.shuffled = shuffled;
     function waveCounts(round, countMultiplier = 1) {
         const w = Rift.config.wave;
-        const bosses = round % w.bossEvery === 0 ? 1 : 0;
+        const bosses = round >= w.firstBossRound && (round - w.firstBossRound) % w.bossEvery === 0 ? 1 : 0;
         const fullCount = Math.round((w.firstCount + w.growth * (round - 1) + bosses) * w.baseMultiplier);
         const base = round <= 20 ? Math.round(fullCount * 0.75) : fullCount;
         return { bosses, total: Math.max(bosses, Math.round(base * countMultiplier)) };
@@ -176,6 +176,7 @@ var Rift;
         resist: '피해 감소',
         regen: '초당 체력 회복',
         shots: '투사체',
+        multiDamage: '발당 피해',
         pierce: '관통',
         home: '유도',
         blast: '폭발',
@@ -183,18 +184,24 @@ var Rift;
         bounce: '반사',
         back: '회귀',
         radial: '전방위 발사',
-        fire: '화상',
-        poison: '중독',
         ice: '둔화',
         laser: '레이저',
         saw: '회전',
         chain: '연쇄 번개',
         damagePct: '공격력',
     };
+    function multishotDamageFactor(stacks) {
+        return 0.8 ** stacks;
+    }
+    Rift.multishotDamageFactor = multishotDamageFactor;
     function valueText(key, n) {
         if (key === 'radial')
             return '활성';
-        return key.endsWith('Pct') || key === 'crit' || key === 'resist'
+        if (key === 'multiDamage')
+            return Number(multishotDamageFactor(n).toPrecision(4)) + '배';
+        if (key === 'crit')
+            return '+' + Math.round(n * 100) + '%p';
+        return key.endsWith('Pct') || key === 'resist'
             ? '+' + Math.round(n * 100) + '%'
             : '+' + n;
     }
@@ -221,14 +228,14 @@ var Rift;
             stack: 'add',
         };
     }
-    add('coin', '동전', 0, '시작', 'copper', '골드 +1', [e('gold')], {}, ['재화']);
+    add('coin', '동전', 1, '시작', 'copper', '골드 +1', [e('gold')], {}, ['재화']);
     add('mana', '기본 마력', 2, '시작', 'crystal', '', [], { damage: 10 });
     add('silver', '은화', 3, '경제', 'silver', '골드 +2', [e('gold', 2)], {}, ['재화']);
     add('gold', '금화', 6, '경제', 'coins', '골드 +3', [e('gold', 3)], {}, ['재화']);
     const hand = '손패 조작', deck = '덱 탐색', rec = '회수', rem = '덱 압축', next = '예약', cond = '조건부', amp = '전투 강화', stat = '능력 강화', mod = '공격 변형';
     add('flow', '마력 순환', 3, hand, 'vortex', '1장 드로우', [e('draw')], { ratePct: 0.05 });
-    add('wisdom', '지혜의 서', 4, hand, 'book', '2장 드로우', [e('draw', 2)]);
-    add('research', '심층 연구', 6, hand, 'lens', '3장 드로우', [e('draw', 3)]);
+    add('wisdom', '지혜의 서', 4, hand, 'book', '2장 드로우', [e('draw', 2)], { crit: 0.1 });
+    add('research', '심층 연구', 6, hand, 'lens', '3장 드로우', [e('draw', 3)], { ratePct: 0.1 });
     add('exchange', '교환', 3, hand, 'arrows', '손패 1장 버리고 2장 드로우', [
         pick('hand', 'discard'),
         e('draw', 2),
@@ -236,29 +243,29 @@ var Rift;
     add('meditate', '집중 명상', 2, hand, 'crystal', '손패 1장 버리고 1장 드로우', [pick('hand', 'discard'), e('draw')], { damage: 10 });
     add('refit', '재정비', 4, hand, 'arrows', '손패 최대 3장을 버리고 같은 수 드로우', [
         pick('hand', 'redraw', 3),
-    ]);
-    add('redraw', '전면 교체', 4, hand, 'vortex', '남은 손패를 모두 버리고 버린 수만큼 드로우', [e('redrawHand')]);
-    add('library', '대도서관', 6, hand, 'book', '손패가 5장이 될 때까지 드로우', [e('fill', 5)]);
-    add('greed', '탐욕의 서', 5, hand, 'book', '2장 드로우 · 골드 +1', [e('draw', 2), e('gold')], {}, ['재화']);
+    ], { crit: 0.1 });
+    add('redraw', '전면 교체', 4, hand, 'vortex', '남은 손패를 모두 버리고 버린 수만큼 드로우', [e('redrawHand')], { crit: 0.1 });
+    add('library', '대도서관', 6, hand, 'book', '손패가 5장이 될 때까지 드로우', [e('fill', 5)], { damage: 10 });
+    add('greed', '탐욕의 서', 5, hand, 'book', '2장 드로우 · 골드 +1', [e('draw', 2), e('gold')], { damage: 10 }, ['재화']);
     add('discern', '분별', 3, hand, 'lens', '2장 드로우 후 손패 1장 버리기', [e('draw', 2), pick('hand', 'discard')], { sizePct: 0.05 });
     add('foresight', '예지', 3, deck, 'eye', '덱 위 3장을 원하는 순서로 배치', [pick('deck', 'order', 3, 'all', 3)], { damage: 10 });
-    add('search', '탐색', 4, deck, 'lens', '덱 위 3장 중 1장을 손패로', [pick('deck', 'hand', 1, 'all', 3)]);
+    add('search', '탐색', 4, deck, 'lens', '덱 위 3장 중 1장을 손패로', [pick('deck', 'hand', 1, 'all', 3)], { crit: 0.1 });
     add('treasure', '보물 탐지', 4, deck, 'coins', '덱의 무작위 재화 카드 1장을 손패로 · 골드 +1', [
         e('random', 1, { zone: 'deck', action: 'hand', filter: 'money' }),
         e('gold'),
-    ], {}, ['재화']);
+    ], { ratePct: 0.1 }, ['재화']);
     add('record', '기록의 서', 4, deck, 'book', '덱 위 3장 중 1장 버리기', [pick('deck', 'discard', 1, 'all', 3)], { damage: 15 });
     add('reverse', '시간 역행', 3, deck, 'clock', '다음에 사용하는 카드는 효과 처리 후 덱 맨 위로', [e('rewind')], {
         ratePct: 0.1,
     });
     add('detect', '마력 탐지', 5, deck, 'lens', '덱의 사용 효과 카드 1장을 손패로', [
         pick('deck', 'hand', 1, 'active'),
-    ]);
+    ], { damage: 10 });
     add('fate', '운명 조작', 3, deck, 'eye', '덱을 섞고 1장 드로우', [e('shuffle'), e('draw')], { damage: 5 });
     add('scan', '연속 탐색', 5, deck, 'lens', '덱 위 최대 5장 중 첫 재화를 손패로, 앞선 카드는 버림', [
         e('scan', 5),
-    ]);
-    add('recover', '회수', 4, rec, 'arrows', '버린 더미 1장을 손패로', [pick('discard', 'hand')]);
+    ], { rangePct: 0.1 });
+    add('recover', '회수', 4, rec, 'arrows', '버린 더미 1장을 손패로', [pick('discard', 'hand')], { damage: 10 });
     add('memory', '기억의 조각', 3, rec, 'shard', '버린 더미에서 무작위 1장을 손패로', [e('random', 1, { zone: 'discard', action: 'hand' })], { damage: 10 });
     add('restore', '복원', 3, rec, 'arrows', '버린 더미 1장을 덱 맨 위로', [pick('discard', 'deck')], {
         damage: 15,
@@ -267,46 +274,40 @@ var Rift;
         e('random', 2, { zone: 'discard', action: 'deck' }),
         e('shuffle'),
         e('draw'),
-    ]);
-    add('regain', '재생', 5, rec, 'leaf', '버린 재화 1장을 손패로 · 골드 +1', [pick('discard', 'hand', 1, 'money'), e('gold')], {}, ['재화']);
+    ], { damage: 10 });
+    add('regain', '재생', 5, rec, 'leaf', '버린 재화 1장을 손패로 · 골드 +1', [pick('discard', 'hand', 1, 'money'), e('gold')], { crit: 0.1 }, ['재화']);
     add('invest', '미래의 투자', 4, rec, 'coins', '골드 +1 · 이번 라운드 구매한 버린 카드 1장을 덱 맨 위로', [e('gold'), pick('discard', 'deck', 1, 'bought')], { damage: 10 }, ['재화']);
-    add('purify', '정화', 4, rem, 'spark', '손패 1장 영구 제거', [pick('hand', 'remove')]);
-    add('forget', '망각', 4, rem, 'eye', '버린 더미 1장 영구 제거', [pick('discard', 'remove')]);
-    add('sacrifice', '희생', 3, rem, 'flame', '손패의 순수 강화 카드 1장 영구 제거 · 골드 +2', [pick('hand', 'remove', 1, 'pure'), e('gold', 2)], {}, ['재화']);
-    add('alchemy', '연금술', 5, rem, 'potion', '손패 1장 제거 · 그 가격 +1골드 이하인 상점 카드 1장 무료 구매', [
+    add('purify', '정화', 4, rem, 'spark', '손패 1장 영구 제거', [pick('hand', 'remove')], { rangePct: 0.1 });
+    add('forget', '망각', 4, rem, 'eye', '버린 더미 1장 영구 제거', [pick('discard', 'remove')], { rangePct: 0.1 });
+    add('sacrifice', '희생', 3, rem, 'flame', '손패에 순수 강화 카드가 있어야 사용 가능 · 1장을 영구 제거하고 골드 +2', [pick('hand', 'sacrifice', 1, 'pure')], {}, ['재화']);
+    add('alchemy', '연금술', 4, rem, 'potion', '손패 1장 제거 · 그 가격 +1골드 이하인 상점 카드 1장 무료 구매', [
         pick('hand', 'alchemy'),
-    ]);
+    ], { damage: 10 });
     add('salvage', '분해', 4, rem, 'tools', '손패 1장을 제거하고 가격의 절반 획득', [pick('hand', 'salvage')], { damage: 10 }, ['재화']);
-    add('forge', '제련', 6, rem, 'tools', '손패의 동전 1장을 은화로 변환', [pick('hand', 'forge', 1, 'coin')], {
+    add('forge', '재련', 6, rem, 'tools', '손패의 동전 또는 은화 1장을 선택해 동전은 은화로, 은화는 금화로 변환', [pick('hand', 'forge', 1, 'forgeable')], {
         damage: 15,
     });
     add('prophecy', '예언', 3, next, 'eye', '다음 라운드 1장 추가 드로우', [e('next', 1, { key: 'draw' })]);
     add('savings', '저축', 3, next, 'coins', '다음 라운드 골드 +2', [e('next', 2, { key: 'gold' })], {}, [
         '재화',
     ]);
-    add('reserve', '비축', 4, next, 'chest', '손패 1장을 다음 라운드까지 보관', [pick('hand', 'reserve')], {
-        damage: 10,
-    });
-    add('longinvest', '장기 투자', 4, next, 'coins', '골드 +1 · 다음 라운드 골드 +2', [e('gold'), e('next', 2, { key: 'gold' })], {}, ['재화']);
-    add('study', '선행 학습', 5, next, 'book', '다음 라운드 2장 추가 드로우', [e('next', 2, { key: 'draw' })]);
-    add('preorder', '예약 구매', 4, next, 'chest', '다음 라운드 첫 구매 2골드 할인', [
-        e('next', 2, { key: 'discount' }),
-    ]);
+    add('longinvest', '장기 투자', 4, next, 'coins', '골드 +1 · 다음 라운드 골드 +2', [e('gold'), e('next', 2, { key: 'gold' })], { ratePct: 0.1 }, ['재화']);
+    add('study', '선행 학습', 4, next, 'book', '다음 라운드 2장 추가 드로우', [e('next', 2, { key: 'draw' })], { damage: 10 });
     add('lucky', '행운의 동전', 3, cond, 'coins', '골드 +1 · 50% 확률로 추가 +2골드', [e('gold'), e('gold', 2, { chance: 0.5 })], {}, ['재화']);
-    add('ledger', '보급 장부', 5, cond, 'book', '손패의 재화 카드 1장당 1장 드로우', [
-        e('draw', 1, { factor: 'money' }),
-    ]);
+    add('ledger', '보급 장부', 5, cond, 'book', '손패의 순수 강화 카드 1장당 1장 드로우', [
+        e('draw', 1, { factor: 'pure' }),
+    ], { damage: 10 });
     add('grant', '장비 보조금', 3, cond, 'chest', '손패의 순수 강화 카드 1장당 골드 +1', [
         e('gold', 1, { factor: 'pure' }),
     ], {}, ['재화']);
     add('appraise', '무기 감정사', 4, cond, 'lens', '손패의 순수 강화 카드당 골드 +1', [e('gold', 1, { factor: 'pure' })], { damage: 5 }, ['재화']);
     add('insight', '학자의 통찰', 4, cond, 'book', '사용한 다른 드로우 카드당 1장 드로우 (최대 3장)', [
         e('draw', 1, { factor: 'playedDraw', cap: 3 }),
-    ]);
-    add('minimal', '무소유', 4, cond, 'leaf', '보유 카드 14장 이하 골드 +3, 초과 시 +1', [e('gold', 3, { if: 'smallOwned', otherwise: 1 })], {}, ['재화']);
-    add('collector', '수집가', 5, cond, 'chest', '보유 카드 20장 이상 골드 +4, 미만 시 +2', [e('gold', 4, { if: 'largeOwned', otherwise: 2 })], {}, ['재화']);
+    ], { ratePct: 0.1 });
+    add('minimal', '무소유', 4, cond, 'leaf', '드로우 덱에 남은 카드가 7장 이하면 골드 +3, 8장 이상이면 +1', [e('gold', 3, { if: 'smallDeck', otherwise: 1 })], { ratePct: 0.1 }, ['재화']);
+    add('collector', '수집가', 5, cond, 'chest', '보유 카드 20장 이상 골드 +4, 미만 시 +2', [e('gold', 4, { if: 'largeOwned', otherwise: 2 })], { damage: 10 }, ['재화']);
     add('tactics', '전술 교본', 4, cond, 'book', '손패의 순수 강화 카드당 이번 웨이브 공격력 +10%', [e('buff', 0.1, { key: 'damagePct', factor: 'pure' })], { damage: 10 });
-    add('capital', '자본력', 5, cond, 'coins', '3골드 이상 보유 시 2장 드로우', [e('draw', 2, { if: 'rich' })]);
+    add('capital', '자본력', 5, cond, 'coins', '3골드 이상 보유 시 2장 드로우', [e('draw', 2, { if: 'rich' })], { damage: 10 });
     add('recycle', '재활용', 3, cond, 'arrows', '손패 2장 이하 2장 드로우, 초과 시 1장', [
         e('draw', 2, { if: 'smallHand', otherwise: 1 }),
     ]);
@@ -318,28 +319,28 @@ var Rift;
     add('focus', '전투 집중', 4, amp, 'scope', '1장 드로우 · 이번 웨이브 공격력 +15%', [
         e('draw'),
         e('buff', 0.15, { key: 'damagePct' }),
-    ]);
+    ], { rangePct: 0.1 });
     add('capacitor', '황금 축전기', 4, amp, 'bolt', '전투 시작 시 남은 1골드당 이번 웨이브 공격력 +10', [
         e('buff', 10, { key: 'damagePerGold' }),
-    ]);
+    ], { damage: 10 });
     add('convert', '마력 변환', 4, amp, 'vortex', '손패 1장 버리고 이번 웨이브 공격력 +30%', [
         pick('hand', 'discard'),
         e('buff', 0.3, { key: 'damagePct' }),
-    ]);
+    ], { rangePct: 0.1 });
     add('overload', '과잉 충전', 5, amp, 'bolt', '최대 3골드 소비 · 골드당 이번 웨이브 공격력 +15%', [e('spend', 3, { key: 'damagePct', factor: '.15' })], { damage: 10 });
-    add('echo', '메아리', 6, amp, 'vortex', '다음 복제 카드 이외의 사용 효과를 한 번 더 발동', [e('echo')], {}, ['복제']);
+    add('echo', '메아리', 6, amp, 'vortex', '다음 복제 카드 이외의 사용 효과를 한 번 더 발동', [e('echo')], { ratePct: 0.1 }, ['복제']);
     const boosts = [
-        ['sword', '강철 검', 3, 'sword', 'damage', 25],
+        ['sword', '강철 검', 5, 'sword', 'damage', 25],
         ['ring', '신속의 반지', 3, 'ring', 'ratePct', 0.2],
         ['giant', '거대화', 3, 'orb', 'sizePct', 0.2],
         ['accel', '가속', 2, 'bolt', 'shotSpeedPct', 0.2],
         ['repulse', '반발 코일', 4, 'arrows', 'knockback', 4],
         ['longshot', '장거리 사격', 3, 'scope', 'rangePct', 0.2],
-        ['critical', '집중', 4, 'eye', 'crit', 0.1],
+        ['critical', '집중', 4, 'eye', 'crit', 0.2],
     ];
     boosts.forEach(([id, name, price, icon, k, n]) => add(id, name, price, stat, icon, '', [], { [k]: n }));
     const forms = [
-        ['multi', '다중 발사', 5, 'multi', 'shots'],
+        ['multi', '다중 발사', 5, 'multi', { multiDamage: 1, shots: 1 }],
         ['pierce', '관통', 4, 'spear', 'pierce'],
         ['home', '유도', 4, 'scope', 'home'],
         ['blast', '폭발', 5, 'blast', 'blast'],
@@ -347,20 +348,17 @@ var Rift;
         ['bounce', '반사', 3, 'arrows', 'bounce'],
         ['back', '회귀', 4, 'wing', 'back'],
         ['radial', '전방위 발사', 6, 'spark', { radial: 1, shots: 4 }],
-        ['fire', '화염', 4, 'flame', 'fire'],
-        ['poison', '독', 4, 'potion', 'poison'],
         ['ice', '냉기', 4, 'ice', 'ice'],
         ['laser', '레이저', 6, 'laser', 'laser'],
         ['saw', '톱날', 5, 'saw', 'saw'],
         ['chain', '연쇄 번개', 6, 'bolt', 'chain'],
     ];
     forms.forEach(([id, name, price, icon, effect]) => add(id, name, price, mod, icon, '', [], typeof effect === 'string' ? { [effect]: 1 } : effect));
-    add('repair', '수리 도구', 4, '방어 지원', 'tools', '코어 체력 30 회복', [e('repair', 30)]);
     Object.values(Rift.cards)
         .filter((c) => c.use.some((x) => ['draw', 'fill', 'redrawHand'].includes(x.op) || x.action === 'redraw'))
         .forEach((c) => c.tags.push('드로우'));
     Rift.modDetails = {
-        shots: '장당 투사체 1발 추가',
+        multiDamage: '다중 발사 1장마다 투사체 +1 · 발당 피해는 1장 0.8배, 2장 0.64배로 중첩',
         pierce: '장당 추가 관통 1회',
         home: '장당 유도 회전 속도 증가',
         blast: '장당 폭발 반경과 위력 증가',
@@ -368,8 +366,6 @@ var Rift;
         bounce: '장당 벽 반사 1회',
         back: '귀환하며 재타격 · 장당 귀환 피해 증가',
         radial: '장당 투사체 +4 · 정면 한 발을 기준으로 모든 탄을 360°에 균등하게 동시 발사',
-        fire: '장당 화상 피해 증가',
-        poison: '장당 중독 피해 증가',
         ice: '장당 둔화 강도 증가',
         laser: '레이저로 변형 · 장당 광선 피해 증가',
         saw: '적이 없어도 톱날 자동 발사 · 분열 시 안쪽과 바깥쪽 궤도로 회전 · 중첩 시 회전 속도 증가',
@@ -382,6 +378,10 @@ var Rift;
         return Rift.activeZones.flatMap((z) => p.zones[z]);
     }
     Rift.owned = owned;
+    function isPureUpgrade(c) {
+        return Rift.cards[c.id].tags.includes('순수 강화');
+    }
+    Rift.isPureUpgrade = isPureUpgrade;
     function buildAttack(p) {
         const held = {};
         const quantities = {};
@@ -399,7 +399,8 @@ var Rift;
         const form = m.laser ? (m.chain ? '연쇄 광선' : '레이저') : m.chain ? '연쇄 번개' : '투사체';
         return {
             ...b,
-            damage: (b.damage + v('damage') + p.gold * v('damagePerGold')) * (1 + v('damagePct')),
+            damage: (b.damage + v('damage') + p.gold * v('damagePerGold')) *
+                (1 + v('damagePct')) * Rift.multishotDamageFactor(v('multiDamage')),
             rate: b.rate * (1 + v('ratePct')),
             maxHp: b.maxHp + v('maxHp'),
             size: b.size * (1 + v('sizePct')),
@@ -436,7 +437,7 @@ var Rift;
             this.invincible = false;
             this.rng = rng;
             this.player = {
-                zones: { deck: [], hand: [], used: [], discard: [], reserve: [], removed: [] },
+                zones: { deck: [], hand: [], used: [], discard: [], removed: [] },
                 gold: 0,
                 hp: 100,
                 temp: {},
@@ -562,11 +563,14 @@ var Rift;
                 this.shop[slot] = this.roll();
             this.emit({ type: 'buy', id, uid: c.uid, from: 'shop' + slot, to: 'discard' });
         }
+        canPlay(c) {
+            const hand = this.player.zones.hand;
+            return this.ready && hand.includes(c) && Rift.cards[c.id].use.length > 0 &&
+                (c.id !== 'sacrifice' || hand.some(isPureUpgrade));
+        }
         play(uid) {
-            if (!this.ready)
-                return false;
             const c = this.player.zones.hand.find((x) => x.uid === uid);
-            if (!c || !Rift.cards[c.id].use.length)
+            if (!c || !this.canPlay(c))
                 return false;
             this.move(c, 'hand', 'used');
             this.resolver.play(c);
@@ -589,8 +593,6 @@ var Rift;
             if (Object.values(p.pending).some(Boolean))
                 this.emit({ type: 'notice', text: '예약 효과 발동' });
             this.draw(Rift.config.handSize + (p.pending.draw || 0));
-            for (const c of [...p.zones.reserve])
-                this.move(c, 'reserve', 'hand');
             p.pending = {};
             this.refresh();
             this.wave = Rift.schedule(this.round, this.rng, this.enemyCountMultiplier);
@@ -638,17 +640,18 @@ var Rift;
 })(Rift || (Rift = {}));
 var Rift;
 (function (Rift) {
+    const forgeUpgrades = { coin: 'silver', silver: 'gold' };
     Rift.choiceTitles = {
         discard: '버릴 카드 선택',
         redraw: '교환할 카드 선택',
         hand: '손패로 가져올 카드',
         deck: '덱 위에 놓을 카드',
         order: '드로우 순서 지정',
-        reserve: '다음 라운드까지 보관',
         remove: '영구 제거할 카드',
+        sacrifice: '영구 제거할 순수 강화 카드',
         alchemy: '제거할 손패 선택',
         alchemyShop: '연금술 · 상점에서 1장 선택',
-        forge: '은화로 제련할 동전',
+        forge: '재련할 동전 또는 은화 선택',
         salvage: '분해할 카드 선택',
         spend: '소비할 골드 선택',
     };
@@ -690,15 +693,15 @@ var Rift;
         }
         eligible(c, filter) {
             if (filter === 'pure')
-                return Rift.cards[c.id].tags.includes('순수 강화');
+                return Rift.isPureUpgrade(c);
             return filter === 'money'
                 ? Rift.cards[c.id].tags.includes('재화')
                 : filter === 'active'
                     ? Rift.cards[c.id].tags.includes('사용 효과')
                     : filter === 'bought'
                         ? c.bought === this.g.round
-                        : filter === 'coin'
-                            ? c.id === 'coin'
+                        : filter === 'forgeable'
+                            ? c.id in forgeUpgrades
                             : true;
         }
         apply(e, source) {
@@ -708,7 +711,7 @@ var Rift;
                 return;
             if (e.if) {
                 const yes = {
-                    smallOwned: Rift.owned(p).length <= 14,
+                    smallDeck: z.deck.length <= 7,
                     largeOwned: Rift.owned(p).length >= 20,
                     rich: p.gold >= 3,
                     smallHand: z.hand.length <= 2,
@@ -718,8 +721,6 @@ var Rift;
             }
             if (e.factor === 'pure')
                 n *= z.hand.filter((c) => this.eligible(c, 'pure')).length;
-            if (e.factor === 'money')
-                n *= z.hand.filter((c) => this.eligible(c, 'money')).length;
             if (e.factor === 'playedDraw')
                 n *= this.playedDraw.size - Number(this.playedDraw.has(source.uid));
             if (e.cap)
@@ -743,9 +744,6 @@ var Rift;
                     break;
                 case 'shuffle':
                     g.shuffleDeck();
-                    break;
-                case 'repair':
-                    g.core = Math.min(Rift.config.coreHp, g.core + n);
                     break;
                 case 'buff':
                     p.temp[e.key] = (p.temp[e.key] || 0) + n;
@@ -846,13 +844,15 @@ var Rift;
                     for (const c of selected) {
                         if (e.action === 'forge') {
                             g.move(c, e.zone, 'removed');
-                            g.gain('silver');
-                            g.emit({ type: 'move', id: 'silver', from: 'removed', to: 'discard' });
+                            const upgrade = g.gain(forgeUpgrades[c.id]);
+                            g.emit({ type: 'move', id: upgrade.id, uid: upgrade.uid, from: 'removed', to: 'discard' });
                         }
-                        else if (['remove', 'salvage'].includes(e.action)) {
+                        else if (['remove', 'salvage', 'sacrifice'].includes(e.action)) {
                             g.move(c, e.zone, 'removed');
                             if (e.action === 'salvage')
                                 p.gold += Math.floor(Rift.cards[c.id].cost / 2);
+                            if (e.action === 'sacrifice')
+                                p.gold += 2;
                         }
                         else
                             g.move(c, e.zone, e.action === 'redraw' ? 'discard' : e.action);
@@ -971,10 +971,7 @@ var Rift;
                 hit: 0,
                 attackCD: 0,
                 pulse: type === 'lancer' ? 1.2 + (this.serial % 5) * 0.45 : 4.5,
-                fire: 0,
-                poison: 0,
                 ice: 0,
-                tick: 0.5,
                 pushX: 0,
                 pushY: 0,
             };
@@ -1080,19 +1077,7 @@ var Rift;
                     continue;
                 const d = Rift.enemies[m.type], target = m.type === 'hunter' && !p.dead ? p : this.corePos;
                 m.hit = Math.max(0, m.hit - dt);
-                m.fire = Math.max(0, m.fire - dt);
-                m.poison = Math.max(0, m.poison - dt);
                 m.ice = Math.max(0, m.ice - dt);
-                if (m.fire || m.poison) {
-                    m.tick -= dt;
-                    if (m.tick <= 0) {
-                        m.tick = 0.5;
-                        this.damage(m, (m.fire ? 28 * (p.attack.mods.fire || 0) : 0) +
-                            (m.poison ? 20 * (p.attack.mods.poison || 0) : 0));
-                    }
-                }
-                if (m.hp <= 0)
-                    continue;
                 if (m.pushX || m.pushY) {
                     m.x = Rift.clamp(m.x + m.pushX * pushBlend, m.r, Rift.config.world.w - m.r);
                     m.y = Rift.clamp(m.y + m.pushY * pushBlend, m.r, Rift.config.world.h - m.r);
@@ -1266,7 +1251,7 @@ var Rift;
                 else if (m.home) {
                     const t = b.grid.closest(s, 110, hit);
                     if (t) {
-                        const next = turn(s.a, aim(s, t), 0.04 * m.home);
+                        const next = turn(s.a, aim(s, t), 0.02 * m.home);
                         if (Math.abs(next - s.a) > 0.018)
                             trace();
                         s.a = next;
@@ -1331,7 +1316,7 @@ var Rift;
                 else if (m.home && !s.returning && !s.orbit) {
                     const target = b.grid.closest(s, a.range * 0.75, s.visited);
                     if (target)
-                        s.a = turn(s.a, aim(s, target), dt * (2.5 + 2 * m.home));
+                        s.a = turn(s.a, aim(s, target), dt * (1.25 + m.home));
                 }
                 const d = s.v * dt, slices = Math.max(1, Math.ceil(d / (s.r + 6)));
                 for (let j = 0; j < slices && s.life > 0; j++) {
@@ -1394,10 +1379,6 @@ var Rift;
         }
         applyStatus(t) {
             const m = this.a.mods;
-            if (m.fire)
-                t.fire = 2;
-            if (m.poison)
-                t.poison = 4;
             if (m.ice)
                 t.ice = 2;
         }
@@ -1699,29 +1680,9 @@ var Rift;
                     c.restore();
                     if (m.hp < m.max || m.type === 'boss')
                         bar(mx, my, sz * 0.72, m.hp / m.max, '#fc88ae', -sz * 0.55);
-                    const states = [m.fire ? '#ff994e' : '', m.poison ? '#9de476' : '', m.ice ? '#77daff' : ''].filter(Boolean);
-                    states.forEach((color, i) => {
-                        c.fillStyle = color;
-                        c.fillRect(mx - 5 + i * 5, my - sz * 0.45 - 5, 3 * unit, 4 * unit);
-                    });
-                    if (m.fire) {
-                        for (let i = 0; i < 3; i++) {
-                            const stage = (this.time * 2 + i / 3) % 1;
-                            c.fillStyle = i === 1 ? '#ffe075' : '#ff893b';
-                            c.fillRect(mx + (i - 1) * 5 * unit, my - (5 + stage * 13) * unit, 3 * unit, (1 - stage) * 6 * unit);
-                        }
-                    }
-                    if (m.poison) {
-                        c.strokeStyle = '#96de6e';
-                        c.lineWidth = unit;
-                        for (let i = 0; i < 2; i++) {
-                            const stage = (this.time + i * 0.5) % 1;
-                            c.beginPath();
-                            c.arc(mx + (i ? 7 : -6) * unit, my - stage * 15 * unit, 2 * unit, 0, Math.PI * 2);
-                            c.stroke();
-                        }
-                    }
                     if (m.ice) {
+                        c.fillStyle = '#77daff';
+                        c.fillRect(mx - 5, my - sz * 0.45 - 5, 3 * unit, 4 * unit);
                         c.strokeStyle = '#88deff';
                         c.lineWidth = 2 * unit;
                         c.beginPath();
@@ -2735,7 +2696,7 @@ var Rift;
                             .join('') +
                         '</div>';
             }
-            const valid = e.op === 'spend' || app.chosen.length >= ch.min, destructive = ['remove', 'salvage', 'alchemy'].includes(e.action);
+            const valid = e.op === 'spend' || app.chosen.length >= ch.min, destructive = ['remove', 'salvage', 'alchemy', 'sacrifice'].includes(e.action);
             let confirmLabel = '선택 확정';
             if (destructive)
                 confirmLabel = '선택한 카드 영구 제거';
@@ -2824,13 +2785,7 @@ var Rift;
                     (p.pending.draw || 0) +
                     '장 · 골드 +' +
                     (p.pending.gold || 0) +
-                    ' · 첫 구매 할인 ' +
-                    (p.pending.discount || 0) +
-                    '골드 · 보관 ' +
-                    z.reserve.length +
-                    '장</p><p>현재 첫 구매 할인 ' +
-                    p.discount +
-                    '골드 · 대기 중인 메아리 ' +
+                    '</p><p>대기 중인 메아리 ' +
                     p.echo +
                     '회 · 대기 중인 시간 역행 ' +
                     p.rewind +
@@ -2843,7 +2798,7 @@ var Rift;
       <h3>${Rift.ic('cards')} 준비 단계</h3><p>매 라운드 5장을 뽑습니다. 동전을 눌러 골드를 얻고 상점 카드를 구매하세요. 남은 골드는 전투를 시작하면 사라집니다.</p>
       <p>카드를 누르면 태그와 효과를 확인하고 구매하거나 사용할 수 있습니다. 보유 효과는 구매한 순간부터 적용되며 같은 카드를 모으면 중첩됩니다.</p>
       <h3>${Rift.ic('aim')} 전투 단계</h3><p>WASD 또는 방향키로 이동합니다. 터치 화면에서는 전장을 누른 채 끌어 이동하세요. 사거리 안에서 가장 가까운 적을 자동으로 공격합니다.</p>
-      <p>모든 예정 적을 처치하면 다음 라운드가 시작됩니다. 플레이어는 쓰러진 뒤 ${Rift.config.respawn}초 후 부활합니다. 5라운드마다 보스가 출현합니다.</p>
+      <p>모든 예정 적을 처치하면 다음 라운드가 시작됩니다. 플레이어는 쓰러진 뒤 ${Rift.config.respawn}초 후 부활합니다. 첫 보스는 ${Rift.config.wave.firstBossRound}라운드에 등장하고, 이후 ${Rift.config.wave.bossEvery}라운드마다 등장합니다.</p>
       <h3>${Rift.ic('keyboard')} 단축키</h3><p>1–9 손패 사용 · Space 전투 일시정지 · Esc 창 닫기 · F2 개발자 패널</p></div>`;
         }
         else if (app.modal === 'settings') {
@@ -2882,8 +2837,11 @@ var Rift;
                         price +
                         '골드로 구매</button></div>';
             }
-            if (t?.act === 'hand' && Rift.cards[app.detailId].use.length)
-                body += '<div class="dialog-bottom">' + Rift.button('detail-do', '카드 사용', 'primary') + '</div>';
+            if (t?.act === 'hand' && Rift.cards[app.detailId].use.length) {
+                const card = p.zones.hand.find((c) => c.uid === t.index);
+                const disabled = card && g.canPlay(card) ? '' : ' disabled';
+                body += `<div class="dialog-bottom"><button data-act="detail-do" class="primary"${disabled}>카드 사용</button></div>`;
+            }
         }
         else if (app.modal === 'wave') {
             title = '웨이브 ' + Rift.pad(g.round) + ' 적 구성';

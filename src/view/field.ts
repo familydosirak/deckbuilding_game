@@ -126,36 +126,9 @@ namespace Rift {
           c.drawImage(sprite(m.type), -sz / 2, -sz / 2, sz, sz);
           c.restore();
           if (m.hp < m.max || m.type === 'boss') bar(mx, my, sz * 0.72, m.hp / m.max, '#fc88ae', -sz * 0.55);
-          const states = [m.fire ? '#ff994e' : '', m.poison ? '#9de476' : '', m.ice ? '#77daff' : ''].filter(
-            Boolean,
-          );
-          states.forEach((color, i) => {
-            c.fillStyle = color;
-            c.fillRect(mx - 5 + i * 5, my - sz * 0.45 - 5, 3 * unit, 4 * unit);
-          });
-          if (m.fire) {
-            for (let i = 0; i < 3; i++) {
-              const stage = (this.time * 2 + i / 3) % 1;
-              c.fillStyle = i === 1 ? '#ffe075' : '#ff893b';
-              c.fillRect(
-                mx + (i - 1) * 5 * unit,
-                my - (5 + stage * 13) * unit,
-                3 * unit,
-                (1 - stage) * 6 * unit,
-              );
-            }
-          }
-          if (m.poison) {
-            c.strokeStyle = '#96de6e';
-            c.lineWidth = unit;
-            for (let i = 0; i < 2; i++) {
-              const stage = (this.time + i * 0.5) % 1;
-              c.beginPath();
-              c.arc(mx + (i ? 7 : -6) * unit, my - stage * 15 * unit, 2 * unit, 0, Math.PI * 2);
-              c.stroke();
-            }
-          }
           if (m.ice) {
+            c.fillStyle = '#77daff';
+            c.fillRect(mx - 5, my - sz * 0.45 - 5, 3 * unit, 4 * unit);
             c.strokeStyle = '#88deff';
             c.lineWidth = 2 * unit;
             c.beginPath();

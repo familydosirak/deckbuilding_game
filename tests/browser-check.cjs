@@ -106,15 +106,17 @@ const timeout = setTimeout(() => {
   await send('Page.navigate', { url: pathToFileURL(path.resolve(__dirname, '../index.html')).href });
   for (let i = 0; i < 100 && !(await ev("document.querySelectorAll('.hand-card').length===5")); i++)
     await wait(60);
-  assert.equal(await ev("document.querySelectorAll('.store-card').length"), 8);
+  assert.equal(await ev("document.querySelectorAll('.store-card').length"), 10);
+  assert.equal(await ev("document.querySelector('.store-card[data-card=coin] .price').textContent"), '1');
+  assert.equal(await ev("document.querySelector('.store-card[data-card=sword] .price').textContent"), '5');
   assert.ok(await ev("document.querySelector('.store-card[data-card=mana] .price').textContent === '2'"));
   assert.ok(await ev("document.querySelector('.hand-card[data-card=coin] img').src.endsWith('/copper.png')"));
   assert.equal(await ev("document.querySelectorAll('.hand-card').length"), 5);
   await wait(500);
   await snapshot('desktop');
   await act('codex');
-  assert.equal(await ev("document.querySelectorAll('.codex-card').length"), 80);
-  for (const id of ['skin', 'regen', 'dash', 'life'])
+  assert.equal(await ev("document.querySelectorAll('.codex-card').length"), 75);
+  for (const id of ['skin', 'regen', 'dash', 'life', 'fire', 'poison', 'reserve', 'preorder', 'repair'])
     assert.ok(await ev("!document.querySelector('.codex-card[data-card=" + id + "]')"));
   for (const [id, name] of [
     ['research', '심층 연구'], ['redraw', '전면 교체'], ['ledger', '보급 장부'], ['grant', '장비 보조금'],
@@ -164,9 +166,9 @@ const timeout = setTimeout(() => {
   await act('close');
   assert.equal(
     await ev(
-      "Array.from(document.querySelectorAll('.store-card')).slice(0,3).map(c=>c.dataset.card).join(',')",
+      "Array.from(document.querySelectorAll('.store-card')).slice(0,5).map(c=>c.dataset.card).join(',')",
     ),
-    'silver,gold,mana',
+    'coin,silver,gold,mana,sword',
   );
   assert.ok(
     await ev(
@@ -197,9 +199,9 @@ const timeout = setTimeout(() => {
   await act('reroll-shop');
   const afterShop = await shopCards();
   assert.equal(await wallet(), beforeGold - 1);
-  assert.equal(afterShop.length, 8);
-  assert.deepEqual(afterShop.slice(0, 3), ['silver', 'gold', 'mana']);
-  assert.notDeepEqual(afterShop.slice(3), beforeShop.slice(3));
+  assert.equal(afterShop.length, 10);
+  assert.deepEqual(afterShop.slice(0, 5), ['coin', 'silver', 'gold', 'mana', 'sword']);
+  assert.notDeepEqual(afterShop.slice(5), beforeShop.slice(5));
   await act('inventory');
   await click('[data-act="tab"][data-zone="used"]');
   assert.ok(await ev("document.querySelectorAll('.catalog-card').length>0"));
@@ -208,6 +210,25 @@ const timeout = setTimeout(() => {
   await act('debug');
   await ev("document.querySelector('#dbg-n').value=30");
   await act('dbg-money');
+  await ev("document.querySelector('#dbg-hand').value='sacrifice,mana,sacrifice'");
+  await act('dbg-hand');
+  await act('close');
+  const beforeSacrifice = await wallet();
+  await click('.hand-card[data-card=sacrifice]');
+  assert.equal(await ev("document.querySelector('[data-act=detail-do]').disabled"), false);
+  await act('detail-do');
+  await click('.choose-item:not([disabled])');
+  await act('confirm');
+  assert.equal(await wallet(), beforeSacrifice + 2);
+  await click('.hand-card[data-card=sacrifice]');
+  assert.equal(await ev("document.querySelector('[data-act=detail-do]').disabled"), true);
+  await act('close');
+  await send('Input.dispatchKeyEvent', {type:'keyDown', key:'1', code:'Digit1', windowsVirtualKeyCode:49});
+  await send('Input.dispatchKeyEvent', {type:'keyUp', key:'1', code:'Digit1', windowsVirtualKeyCode:49});
+  assert.equal(await ev("document.querySelectorAll('.hand-card[data-card=sacrifice]').length"), 1);
+  assert.equal(await wallet(), beforeSacrifice + 2);
+  await act('settings');
+  await act('debug');
   await ev("document.querySelector('#dbg-hand').value='regain,coin,mana,greed,alchemy,sword,capacitor'");
   await act('dbg-hand');
   await act('close');
@@ -233,8 +254,8 @@ const timeout = setTimeout(() => {
   await act('detail-do');
   await click('.choose-item[data-index="' + swordUid + '"]');
   await act('confirm');
-  assert.ok(await ev("document.querySelector('.modal-intro').textContent.includes('4골드 이하')"));
-  assert.equal(await ev("document.querySelector('.choose-item[data-index=\"1\"]').disabled"), true);
+  assert.ok(await ev("document.querySelector('.modal-intro').textContent.includes('6골드 이하')"));
+  assert.equal(await ev("document.querySelector('.choose-item[data-index=\"1\"]').disabled"), false);
   await click('.choose-item[data-index="0"]');
   await act('confirm');
   assert.equal(await wallet(), balance);

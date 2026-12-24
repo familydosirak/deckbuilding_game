@@ -10,10 +10,7 @@ namespace Rift {
     hit: number;
     attackCD: number;
     pulse: number;
-    fire: number;
-    poison: number;
     ice: number;
-    tick: number;
     pushX: number;
     pushY: number;
   };
@@ -142,10 +139,7 @@ namespace Rift {
         hit: 0,
         attackCD: 0,
         pulse: type === 'lancer' ? 1.2 + (this.serial % 5) * 0.45 : 4.5,
-        fire: 0,
-        poison: 0,
         ice: 0,
-        tick: 0.5,
         pushX: 0,
         pushY: 0,
       };
@@ -242,21 +236,7 @@ namespace Rift {
         const d = enemies[m.type],
           target = m.type === 'hunter' && !p.dead ? p : this.corePos;
         m.hit = Math.max(0, m.hit - dt);
-        m.fire = Math.max(0, m.fire - dt);
-        m.poison = Math.max(0, m.poison - dt);
         m.ice = Math.max(0, m.ice - dt);
-        if (m.fire || m.poison) {
-          m.tick -= dt;
-          if (m.tick <= 0) {
-            m.tick = 0.5;
-            this.damage(
-              m,
-              (m.fire ? 28 * (p.attack.mods.fire || 0) : 0) +
-                (m.poison ? 20 * (p.attack.mods.poison || 0) : 0),
-            );
-          }
-        }
-        if (m.hp <= 0) continue;
         if (m.pushX || m.pushY) {
           m.x = clamp(m.x + m.pushX * pushBlend, m.r, config.world.w - m.r);
           m.y = clamp(m.y + m.pushY * pushBlend, m.r, config.world.h - m.r);

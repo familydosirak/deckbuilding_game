@@ -332,7 +332,7 @@ img {
   top: clamp(10px, 2.2vh, 26px);
   left: 50%;
   transform: translateX(-50%);
-  width: min(830px, calc(100% - 112px));
+  width: min(1030px, calc(100% - 112px));
 }
 .folded {
   width: max-content !important;
@@ -344,7 +344,7 @@ img {
 }
 .shop-row {
   display: grid;
-  grid-template-columns: repeat(8, minmax(0, 1fr));
+  grid-template-columns: repeat(10, minmax(0, 1fr));
   gap: 8px;
 }
 .card {
@@ -1125,7 +1125,7 @@ input {
 
 @media (min-width: 1500px) {
   .market {
-    width: 895px;
+    width: 1100px;
   }
   .lower-dock {
     width: 850px;
@@ -1240,7 +1240,6 @@ input {
     font-size: 12px;
   }
   .shop-row {
-    grid-template-columns: repeat(8, minmax(0, 1fr));
     gap: 4px;
   }
   .card {
@@ -1300,12 +1299,12 @@ input {
 }
 @media (max-width: 500px) and (min-height: 501px) {
   .shop-row {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(5, minmax(0, 1fr));
     gap: 5px;
   }
   .store-card {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 27px;
+    grid-template-columns: minmax(0, 1fr) auto;
     grid-template-rows: 17px 31px;
     align-items: center;
     column-gap: 1px;
@@ -1317,7 +1316,7 @@ input {
     height: 30px;
   }
   .store-card .card-art img {
-    width: 31px;
+    width: min(100%, 31px);
   }
   .store-card .card-art:before {
     width: 19px;

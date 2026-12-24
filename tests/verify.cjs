@@ -41,21 +41,37 @@ function unique(g) {
 }
 test('card definitions, weighted shop and configurable pool', () => {
   const g = new R.Game(seeded(7));
-  assert.equal(Object.keys(R.cards).length, 80);
-  assert.equal(g.pool().length, 76);
+  assert.equal(Object.keys(R.cards).length, 75);
+  assert.equal(g.pool().length, 70);
+  for (const id of ['reserve', 'fire', 'poison', 'repair', 'preorder']) assert.ok(!R.cards[id]);
+  assert.equal(g.cost('coin'), 1);
+  assert.equal(g.cost('sword'), 5);
+  assert.equal(g.cost('alchemy'), 4);
+  assert.equal(g.cost('study'), 4);
+  assert.equal(g.gain('critical').id, 'critical');
+  assert.equal(g.player.attack.crit, 0.2);
   for (const c of Object.values(R.cards)) {
     assert.ok(c.name && c.icon);
     assert.ok(!c.sale || c.cost > 0);
     assert.ok(!('regen' in c.held) && !('resist' in c.held));
     assert.ok(!('speedPct' in c.held) && !('maxHp' in c.held));
+    if (c.cost >= 4 && !R.config.shop.fixed.includes(c.id)) assert.ok(c.passive, c.name);
   }
-  R.config.shopPool = ['silver', 'sword'];
+  for (const [stat, amount, ids] of [
+    ['damage', 10, ['library', 'greed', 'detect', 'recover', 'alchemy', 'cycle', 'study', 'ledger', 'collector', 'capital', 'capacitor']],
+    ['ratePct', 0.1, ['research', 'treasure', 'longinvest', 'insight', 'minimal', 'echo']],
+    ['crit', 0.1, ['wisdom', 'refit', 'redraw', 'search', 'regain']],
+    ['rangePct', 0.1, ['scan', 'purify', 'forget', 'focus', 'convert']],
+  ]) {
+    for (const id of ids) assert.deepEqual({ ...R.cards[id].held }, { [stat]: amount }, id);
+  }
+  R.config.shopPool = ['sword', 'ring'];
   g.refresh();
-  assert.equal(g.shop.slice(0, 3).join(','), 'silver,gold,mana');
-  assert.ok(g.shop.slice(3).every((c) => c === 'sword'));
+  assert.equal(g.shop.slice(0, 5).join(','), 'coin,silver,gold,mana,sword');
+  assert.ok(g.shop.slice(5).every((c) => c === 'ring'));
   R.config.shopPool = null;
 });
-test('hand currency determines draw count and hand upgrades determine gold', () => {
+test('pure upgrades in hand determine ledger draws and grant gold', () => {
   const g = empty(), p = g.player, z = p.zones;
   assert.ok(g.pool().some(c => c.id === 'ledger' && c.tags.includes('드로우')));
   assert.ok(g.pool().some(c => c.id === 'grant' && c.tags.includes('재화')));
@@ -69,11 +85,11 @@ test('hand currency determines draw count and hand upgrades determine gold', () 
   assert.equal(p.gold, 0);
 
   const grant = g.gain('grant', 'hand');
-  for (const id of ['coin', 'coin', 'treasure', 'mana', 'ready']) g.gain(id, 'hand');
+  for (const id of ['coin', 'coin', 'treasure', 'mana', 'mana', 'ready']) g.gain(id, 'hand');
   const handBefore = Array.from(z.hand);
   play(g, 'ledger');
-  assert.deepEqual(Array.from(z.hand), [...handBefore, ...stock.slice(0, 4)]);
-  assert.deepEqual(Array.from(z.deck), stock.slice(4));
+  assert.deepEqual(Array.from(z.hand), [...handBefore, ...stock.slice(0, 2)]);
+  assert.deepEqual(Array.from(z.deck), stock.slice(2));
   assert.ok(g.play(grant.uid));
   assert.equal(p.gold, 3); // Two copies of mana and one sword.
   unique(g);
@@ -102,7 +118,7 @@ test('draw three, redraw the remaining hand, treasure income and wisdom price', 
   assert.deepEqual(Array.from(z.hand), [silver, ...draws]);
   assert.equal(z.deck[0], next);
 
-  g.gain('fire', 'hand');
+  g.gain('ice', 'hand');
   g.gain('pierce', 'hand');
   const previous = Array.from(z.hand);
   const replacement = [next, ...previous.slice(1).map(() => g.gain('coin', 'deck'))];
@@ -125,12 +141,12 @@ test('fixed stock, free round refresh and one-gold shop rerolls', () => {
   const g = empty(),
     p = g.player;
   const stock = g.shop.join(',');
-  p.gold = 22;
-  for (const slot of [0, 1, 0, 1, 2, 2]) assert.ok(g.buy(slot));
+  p.gold = 34;
+  for (const slot of [0, 1, 0, 1, 2, 2, 3, 4, 3, 4]) assert.ok(g.buy(slot));
   assert.equal(p.gold, 0);
   assert.equal(g.shop.join(','), stock);
-  assert.equal(p.zones.discard.map((c) => c.id).join(','), 'silver,gold,silver,gold,mana,mana');
-  assert.equal(p.attack.damage, R.config.base.damage + 20);
+  assert.equal(p.zones.discard.map((c) => c.id).join(','), 'coin,silver,coin,silver,gold,gold,mana,sword,mana,sword');
+  assert.equal(p.attack.damage, R.config.base.damage + 70);
   assert.ok(!g.buy(0));
   assert.equal(g.shop.join(','), stock);
   p.discount = 2;
@@ -140,16 +156,16 @@ test('fixed stock, free round refresh and one-gold shop rerolls', () => {
   assert.ok(g.rerollShop());
   assert.equal(p.gold, 0);
   assert.equal(p.discount, 2);
-  assert.equal(g.shop.length, 8);
-  assert.equal(g.shop.slice(0, 3).join(','), 'silver,gold,mana');
+  assert.equal(g.shop.length, 10);
+  assert.equal(g.shop.slice(0, 5).join(','), 'coin,silver,gold,mana,sword');
   assert.notEqual(g.shop.join(','), stock);
-  assert.equal(p.zones.discard.map((c) => c.id).join(','), 'silver,gold,silver,gold,mana,mana');
+  assert.equal(p.zones.discard.map((c) => c.id).join(','), 'coin,silver,coin,silver,gold,gold,mana,sword,mana,sword');
   for (const refresh of [() => g.refresh(), () => g.beginRound()]) {
     refresh();
     assert.equal(p.gold, 0);
-    assert.equal(g.shop.length, 8);
-    assert.equal(g.shop.slice(0, 3).join(','), 'silver,gold,mana');
-    assert.ok(g.shop.slice(3).every((id) => !R.config.shop.fixed.includes(id)));
+    assert.equal(g.shop.length, 10);
+    assert.equal(g.shop.slice(0, 5).join(','), 'coin,silver,gold,mana,sword');
+    assert.ok(g.shop.slice(5).every((id) => !R.config.shop.fixed.includes(id)));
   }
   assert.ok(g.start());
   p.gold = 1;
@@ -177,25 +193,25 @@ test('gold capacitor locks the final balance into damage for exactly one wave', 
   play(g, 'echo');
   play(g, 'capacitor');
   play(g, 'silver');
-  assert.equal(p.attack.damage, 140);
+  assert.equal(p.attack.damage, 150);
   assert.ok(g.rerollShop());
   assert.equal(p.gold, 3);
-  assert.equal(p.attack.damage, 120);
+  assert.equal(p.attack.damage, 130);
   battle(g);
-  assert.equal(p.attack.damage, 120);
+  assert.equal(p.attack.damage, 130);
   assert.equal(p.gold, 0);
   g.rebuild();
-  assert.equal(p.attack.damage, 120);
+  assert.equal(p.attack.damage, 130);
   g.finish(0);
-  assert.equal(p.attack.damage, 60);
+  assert.equal(p.attack.damage, 70);
   g.advance(R.config.clearTime);
   p.gold = 5;
   battle(g);
-  assert.equal(p.attack.damage, 60);
+  assert.equal(p.attack.damage, 70);
   const h = empty();
   play(h, 'capacitor');
   battle(h);
-  assert.equal(h.player.attack.damage, 60);
+  assert.equal(h.player.attack.damage, 70);
 });
 test('used pile excluded from shuffle, cleanup, gold reset and no combat rewards', () => {
   const g = empty(),
@@ -222,13 +238,13 @@ test('used pile excluded from shuffle, cleanup, gold reset and no combat rewards
 test('shop purchase, immediate replacement, passive gain/removal and purchased-card recovery', () => {
   const g = empty(),
     p = g.player;
-  g.shop[3] = 'multi';
-  assert.ok(!g.buy(3));
+  g.shop[5] = 'multi';
+  assert.ok(!g.buy(5));
   p.gold = 5;
-  assert.ok(g.buy(3));
+  assert.ok(g.buy(5));
   assert.equal(p.gold, 0);
-  assert.equal(g.shop.length, 8);
-  assert.ok(R.cards[g.shop[3]].sale);
+  assert.equal(g.shop.length, 10);
+  assert.ok(R.cards[g.shop[5]].sale);
   assert.equal(p.attack.shots, 2);
   assert.equal(p.zones.discard[0].bought, 1);
   play(g, 'invest');
@@ -243,7 +259,7 @@ test('shop purchase, immediate replacement, passive gain/removal and purchased-c
 test('deck inspection preserves order, never reshuffles, and locks other actions', () => {
   const g = empty(),
     p = g.player;
-  const cards = ['silver', 'ready', 'coin', 'fire'].map((id) => g.gain(id, 'deck'));
+  const cards = ['silver', 'ready', 'coin', 'ice'].map((id) => g.gain(id, 'deck'));
   g.gain('gold', 'discard');
   play(g, 'foresight');
   assert.ok(!g.start());
@@ -254,7 +270,7 @@ test('deck inspection preserves order, never reshuffles, and locks other actions
   play(g, 'search');
   choose(g, 1);
   assert.equal(p.zones.hand[0].id, 'silver');
-  assert.equal(p.zones.deck.map((c) => c.id).join(','), 'coin,ready,fire');
+  assert.equal(p.zones.deck.map((c) => c.id).join(','), 'coin,ready,ice');
   p.zones.deck = [];
   play(g, 'search');
   assert.ok(g.ready);
@@ -267,34 +283,46 @@ test('forge and alchemy with chosen shop stock, printed price limits and fixed s
   play(g, 'forge');
   choose(g);
   assert.equal(p.zones.discard[0].id, 'silver');
-  g.shop = ['silver', 'gold', 'mana', 'laser', 'wisdom', 'wisdom', 'repair', 'ring'];
-  const damageWithoutSword = p.attack.damage;
+  const silver = p.zones.discard[0];
+  g.move(silver, 'discard', 'hand');
+  const gold = g.gain('gold', 'hand');
+  play(g, 'forge');
+  assert.deepEqual(Array.from(g.choice.eligible), [silver.uid]);
+  assert.ok(!g.resolver.choose([gold.uid]));
+  assert.ok(g.resolver.choose([silver.uid]));
+  assert.equal(p.zones.discard[0].id, 'gold');
+  play(g, 'forge');
+  assert.ok(g.ready && p.zones.hand.includes(gold));
+  g.move(gold, 'hand', 'discard');
+  g.shop = [...R.config.shop.fixed, 'laser', 'wisdom', 'wisdom', 'refit', 'ring'];
   const sword = g.gain('sword', 'hand');
   p.discount = 2;
   play(g, 'alchemy');
+  const damageWithSword = p.attack.damage;
   assert.ok(g.resolver.choose([sword.uid]));
   assert.ok(p.zones.removed.includes(sword));
-  assert.equal(p.attack.damage, damageWithoutSword);
-  assert.deepEqual(Array.from(g.choice.eligible), [0, 2, 4, 5, 6, 7]);
+  assert.equal(p.attack.damage, damageWithSword - R.cards.sword.held.damage);
+  assert.equal(g.choice.effect.n, 6);
+  assert.deepEqual(Array.from(g.choice.eligible), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
   assert.ok(!g.start() && !g.buy(0) && !g.rerollShop());
-  assert.ok(!g.resolver.choose([3]) && !g.resolver.choose([4, 5]));
-  assert.ok(g.resolver.choose([5]));
+  assert.ok(!g.resolver.choose([6, 7]));
+  assert.ok(g.resolver.choose([7]));
   const reward = p.zones.discard.at(-1);
   assert.equal(reward.id, 'wisdom');
   assert.equal(reward.bought, g.round);
   assert.equal(p.gold, 0);
   assert.equal(p.discount, 2);
-  assert.equal(g.shop[4], 'wisdom');
-  assert.ok(g.events.some(e => e.type === 'buy' && e.uid === reward.uid && e.from === 'shop5'));
+  assert.equal(g.shop[6], 'wisdom');
+  assert.ok(g.events.some(e => e.type === 'buy' && e.uid === reward.uid && e.from === 'shop7'));
 
   g.gain('laser', 'hand');
   g.gain('ring', 'hand');
   play(g, 'echo');
   play(g, 'alchemy');
   choose(g);
-  assert.ok(g.resolver.choose([0]));
+  assert.ok(g.resolver.choose([1]));
   assert.equal(p.zones.discard.at(-1).id, 'silver');
-  assert.equal(g.shop[0], 'silver');
+  assert.equal(g.shop[1], 'silver');
   choose(g);
   const beforeSkip = p.zones.discard.length;
   assert.ok(g.resolver.choose([]));
@@ -302,33 +330,26 @@ test('forge and alchemy with chosen shop stock, printed price limits and fixed s
   const coin = g.gain('coin', 'hand');
   play(g, 'alchemy');
   choose(g);
+  assert.ok(!g.resolver.choose([1]));
+  assert.ok(g.choice.eligible.includes(0) && g.choice.eligible.includes(3));
+  assert.ok(g.resolver.choose([]));
   assert.ok(g.ready && p.zones.removed.includes(coin));
   assert.equal(p.zones.discard.length, beforeSkip);
   unique(g);
 });
-test('reserve and stacked next-round draw, gold and discount', () => {
+test('stacked next-round draw and gold', () => {
   const g = empty(),
     p = g.player;
   for (let i = 0; i < 15; i++) g.gain('coin', 'deck');
-  const held = g.gain('gold', 'hand');
-  play(g, 'reserve');
-  choose(g);
   play(g, 'study');
   play(g, 'prophecy');
   play(g, 'savings');
   play(g, 'longinvest');
-  play(g, 'preorder');
-  play(g, 'preorder');
   g.start();
   g.beginRound();
-  assert.equal(p.zones.hand.length, 9);
-  assert.ok(p.zones.hand.includes(held));
+  assert.equal(p.zones.hand.length, 8);
   assert.equal(p.gold, 4);
-  g.shop[3] = 'sword';
-  assert.equal(g.cost('sword'), 0);
-  g.buy(3);
-  assert.equal(p.gold, 4);
-  assert.equal(p.discount, 0);
+  assert.equal(g.cost('sword'), 5);
   assert.equal(Object.keys(p.pending).length, 0);
 });
 test('multiple echoes skip other echoes, copy only active effects, separate selection prompts', () => {
@@ -350,12 +371,18 @@ test('multiple echoes skip other echoes, copy only active effects, separate sele
   assert.equal(p.zones.used.length, 3);
   assert.equal(p.echo, 0);
 });
-test('no targets, partial effects, reserve exclusions, forced spending and hand conditions', () => {
+test('no targets, partial effects, forced spending and hand conditions', () => {
   const g = empty(),
     p = g.player;
   play(g, 'regain');
   assert.equal(p.gold, 1);
-  play(g, 'sacrifice');
+  const sacrifice = g.gain('sacrifice', 'hand');
+  assert.equal(g.play(sacrifice.uid), false);
+  assert.ok(p.zones.hand.includes(sacrifice) && g.ready);
+  assert.equal(p.gold, 1);
+  const sword = g.gain('sword', 'hand');
+  assert.ok(g.play(sacrifice.uid));
+  assert.ok(g.resolver.choose([sword.uid]));
   assert.equal(p.gold, 3);
   play(g, 'overload');
   assert.ok(!g.resolver.choose([], 4));
@@ -370,20 +397,31 @@ test('no targets, partial effects, reserve exclusions, forced spending and hand 
   play(g, 'recycle');
   assert.ok(g.ready);
 });
-test('minimal counts through 14, sacrifice filters pure upgrades, and investment pays without a target', () => {
-  for (const count of [13, 14, 15]) {
+test('minimal counts only the remaining draw pile, sacrifice filters pure upgrades, and investment pays without a target', () => {
+  for (const count of [0, 6, 7, 8, 14]) {
     const g = empty();
-    for (let i = 1; i < count; i++) g.gain('coin', 'deck');
+    for (let i = 0; i < count; i++) g.gain('coin', 'deck');
+    for (const zone of ['hand', 'discard', 'used'])
+      for (let i = 0; i < 5; i++) g.gain('coin', zone);
     play(g, 'minimal');
-    assert.equal(g.player.gold, count <= 14 ? 3 : 1);
+    assert.equal(g.player.gold, count <= 7 ? 3 : 1);
   }
   const g = empty();
-  const hybrid = g.gain('flow', 'hand'), pure = g.gain('mana', 'hand');
-  play(g, 'sacrifice');
+  const hybrid = g.gain('flow', 'hand'), pure = g.gain('mana', 'deck');
+  g.gain('sword', 'discard');
+  play(g, 'echo');
+  g.player.rewind = 1;
+  const sacrifice = g.gain('sacrifice', 'hand');
+  assert.equal(g.play(sacrifice.uid), false);
+  assert.equal(g.player.echo, 1);
+  assert.equal(g.player.rewind, 1);
+  g.draw();
+  assert.ok(g.play(sacrifice.uid));
   assert.deepEqual(Array.from(g.choice.eligible), [pure.uid]);
   assert.ok(!g.resolver.choose([hybrid.uid]));
   assert.ok(g.resolver.choose([pure.uid]));
   assert.ok(g.player.zones.removed.includes(pure));
+  assert.equal(g.player.gold, 2);
   play(g, 'invest');
   assert.ok(g.ready);
   assert.equal(g.player.gold, 3);
@@ -440,7 +478,7 @@ test('every card resolves with empty and populated target sets; all instance IDs
           for (const id of ['coin', 'sword', 'silver', 'exchange']) g.gain(id, z, 1);
       g.player.gold = 4;
       const inst = g.gain(c.id, 'hand');
-      if (c.use.length) {
+      if (c.use.length && (c.id !== 'sacrifice' || full)) {
         assert.ok(g.play(inst.uid));
         let limit = 16;
         while (g.choice && limit-- > 0) choose(g);
@@ -469,6 +507,44 @@ test('order-independent attack configurations, additive stacking and temporary r
   sim.step(0.01);
   assert.equal(g.player.attack.shots, 3);
 });
+test('each multishot card compounds hit damage independently of other extra projectiles', () => {
+  for (const [copies, hitDamage] of [[0, 100], [1, 80], [2, 64], [3, 51.2]]) {
+    const g = empty();
+    g.gain('radial');
+    play(g, 'ready');
+    play(g, 'surge');
+    const extra = g.gain('multi', 'hand');
+    for (let i = 0; i < copies; i++) g.gain('multi');
+    g.move(extra, 'hand', 'removed');
+    const b = battle(g), p = g.player;
+    const target = b.spawn('armor', { x: p.x + 80, y: p.y });
+    b.grid.rebuild(b.mobs);
+    b.engine.fire(target);
+    assert.equal(b.shots.length, 6 + copies);
+    for (let i = 0; i < 40; i++) b.engine.step(1 / 60);
+    assert.ok(Math.abs(target.max - target.hp - hitDamage) < 1e-8);
+  }
+});
+test('one homing card caps projectile turning at 2.25 radians per second and ray turning at 0.02 per step', () => {
+  for (const laser of [false, true]) {
+    const g = empty();
+    g.gain('home');
+    if (laser) g.gain('laser');
+    const b = battle(g), p = g.player;
+    const initial = b.spawn('armor', { x: p.x + 190, y: p.y });
+    const nearer = b.spawn('armor', { x: p.x + 40, y: p.y + 70 });
+    b.grid.rebuild([initial, nearer]);
+    b.engine.fire(initial);
+    if (laser) {
+      const segment = b.fx.find(f => f.kind === 'beam' && f.x2 !== f.x);
+      assert.ok(segment);
+      assert.ok(Math.abs(Math.atan2(segment.y2 - segment.y, segment.x2 - segment.x) - 0.02) < 1e-7);
+    } else {
+      b.engine.step(1 / 60);
+      assert.ok(Math.abs(b.shots[0].a - 2.25 / 60) < 1e-7);
+    }
+  }
+});
 test('all eight combinations hit targets and generate matching shots, rays or arcs', () => {
   for (let mask = 0; mask < 8; mask++) {
     const g = empty();
@@ -478,8 +554,8 @@ test('all eight combinations hit targets and generate matching shots, rays or ar
     const b = battle(g);
     b.preview = true;
     const p = g.player,
-      m1 = b.spawn('boss', { x: p.x + 50, y: p.y }),
-      m2 = b.spawn('boss', { x: p.x + 70, y: p.y + 10 });
+      m1 = b.spawn('boss', { x: p.x + R.config.sawOrbitRadius, y: p.y }),
+      m2 = b.spawn('boss', { x: p.x + R.config.sawOrbitRadius + 25, y: p.y + 10 });
     b.grid.rebuild(b.mobs);
     b.engine.fire(m1);
     if (mask & 2) {
@@ -568,7 +644,7 @@ test('saws split at right angles onto inner and outer orbits that follow the pla
   const g = empty();
   for (const id of ['saw', 'pierce']) g.gain(id);
   const b = battle(g), p = g.player;
-  const mob = b.spawn('boss', { x: p.x + 40, y: p.y });
+  const mob = b.spawn('boss', { x: p.x + R.config.sawOrbitRadius, y: p.y });
   b.grid.rebuild(b.mobs);
   b.engine.fire(mob);
   for (let i = 0; i < 300; i++) b.engine.step(1 / 120);
@@ -642,8 +718,6 @@ test('derived attack safety, status effects and bounded projectiles', () => {
     'split',
     'blast',
     'home',
-    'fire',
-    'poison',
     'ice',
     'multi',
     'bounce',
@@ -652,20 +726,13 @@ test('derived attack safety, status effects and bounded projectiles', () => {
     g.gain(id);
   const b = battle(g);
   b.preview = true;
-  for (const [status, damage] of [['fire', 28], ['poison', 20]]) {
-    const target = b.spawn('armor', { x: 900, y: 450 });
-    target[status] = 2;
-    target.tick = 0;
-    b.step(1 / 102);
-    assert.equal(target.max - target.hp, damage);
-  }
   for (let i = 0; i < 36; i++) b.spawn('boss', { x: 450 + (i % 6) * 8, y: 290 + Math.floor(i / 6) * 7 });
   let status = false;
   for (let i = 0; i < 500; i++) {
     b.step(1 / 60);
     assert.ok(b.shots.length <= R.config.caps.projectiles);
     assert.ok(b.shots.every((s) => s.depth <= 1));
-    status ||= b.mobs.some((m) => m.fire && m.poison && m.ice);
+    status ||= b.mobs.some((m) => m.ice);
   }
   assert.ok(status);
   assert.ok(b.fx.length <= R.config.caps.particles);
@@ -804,11 +871,13 @@ test('forty wave schedules, late enemies, boss cadence and full spawn spans', ()
   assert.equal(R.config.rounds, 40);
   for (let r = 1; r <= R.config.rounds; r++) {
     const q = R.schedule(r, seeded(r));
-    const base = Math.round(1.5 * (48 + (r - 1) * 4 + Number(r % 5 === 0)));
+    const bossCount = Number([10, 20, 30, 40].includes(r));
+    const base = Math.round(1.5 * (48 + (r - 1) * 4 + bossCount));
     const density = r <= 20 ? 0.75 : 1;
     assert.equal(q.length, Math.round(base * density));
     assert.ok(q.at(-1).time >= 90 && q.at(-1).time <= 120);
-    assert.equal(q.filter((e) => e.type === 'boss').length, r % 5 === 0 ? 1 : 0);
+    assert.equal(q.filter((e) => e.type === 'boss').length, bossCount);
+    if (bossCount) assert.equal(q.at(-1).type, 'boss');
     assert.ok(q.every((e, i) => !i || e.time >= q[i - 1].time));
     for (const [type, from] of [['lancer', 21], ['bastion', 26], ['spore', 31]])
       assert.equal(q.some(e => e.type === type), r >= from);
@@ -833,12 +902,12 @@ test('enemy count scales from the base wave, persists between rounds and locks a
   }
   assert.equal(JSON.stringify([g.player.zones, g.player.gold, g.shop]), deckAndShop);
   const { min, max, step } = R.config.wave.countMultiplier;
-  for (const round of [1, 5, 20, 40]) {
+  for (const [round, bossCount] of [[1, 0], [5, 0], [10, 1], [15, 0], [20, 1], [40, 1]]) {
     const base = R.schedule(round, seeded(9), 1);
     for (let scale = min; scale <= max; scale += step) {
       const wave = R.schedule(round, seeded(9), scale);
       assert.equal(wave.length, Math.round(base.length * scale));
-      assert.equal(wave.filter(e => e.type === 'boss').length, Number(round % 5 === 0));
+      assert.equal(wave.filter(e => e.type === 'boss').length, bossCount);
       assert.ok(Math.abs(wave.at(-1).time - base.at(-1).time) < 1e-9);
     }
   }
@@ -861,10 +930,10 @@ test('enemy count scales from the base wave, persists between rounds and locks a
 test('sequential search, partial redraw, per-instance insight and conditional deck sizes', () => {
   const g = empty(),
     p = g.player;
-  ['sword', 'fire', 'silver', 'laser'].forEach((id) => g.gain(id, 'deck'));
+  ['sword', 'ice', 'silver', 'laser'].forEach((id) => g.gain(id, 'deck'));
   play(g, 'scan');
   assert.equal(p.zones.hand[0].id, 'silver');
-  assert.equal(p.zones.discard.map((c) => c.id).join(','), 'sword,fire');
+  assert.equal(p.zones.discard.map((c) => c.id).join(','), 'sword,ice');
   assert.equal(p.zones.deck[0].id, 'laser');
   play(g, 'refit');
   assert.ok(g.resolver.choose([]));
@@ -924,7 +993,7 @@ test('piercing, split provenance, omnidirectional count, bounce and returning tr
   for (let i = 0; i < 60; i++) sim.engine.step(1 / 60);
   assert.ok(bolt.returning);
 });
-test('invulnerability window, core repair, persistent damage and fresh round player health', () => {
+test('invulnerability window, persistent core damage and fresh round player health', () => {
   const g = empty(),
     b = battle(g),
     p = g.player;
@@ -937,8 +1006,6 @@ test('invulnerability window, core repair, persistent damage and fresh round pla
   g.advance(4);
   assert.equal(p.hp, p.attack.maxHp);
   assert.equal(g.core, 251);
-  play(g, 'repair');
-  assert.equal(g.core, 281);
 });
 function campaign(seed, strategy) {
   const g = new R.Game(seeded(seed));
@@ -953,7 +1020,7 @@ function campaign(seed, strategy) {
         choose(g);
         continue;
       }
-      const active = p.zones.hand.find((c) => R.cards[c.id].use.length);
+      const active = p.zones.hand.find((c) => g.canPlay(c));
       if (active) {
         assert.ok(g.play(active.uid));
         continue;
@@ -965,10 +1032,9 @@ function campaign(seed, strategy) {
       const score = ({ id, c }) => {
         if (strategy === 'combat')
           return c.category === '공격 변형' ? 35 : c.held.damage ? 25 : !c.use.length ? 20 : 0;
-        if (id === 'repair' && g.core < 200) return 55;
         if (g.round < 9 && ['silver', 'gold', 'lucky', 'collector', 'minimal', 'greed'].includes(id))
           return 50;
-        if (['multi', 'saw', 'chain', 'laser', 'blast', 'ice', 'fire', 'sword', 'ring'].includes(id))
+        if (['multi', 'saw', 'chain', 'laser', 'blast', 'ice', 'sword', 'ring'].includes(id))
           return 40;
         if (c.held.damage || c.tags.includes('드로우') || c.tags.includes('재화')) return 20;
         return c.use.length === 0 ? 12 : 5;

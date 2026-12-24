@@ -36,6 +36,9 @@ namespace Rift {
   export function owned(p: Player) {
     return activeZones.flatMap((z) => p.zones[z]);
   }
+  export function isPureUpgrade(c: Instance) {
+    return cards[c.id].tags.includes('순수 강화');
+  }
   export function buildAttack(p: Player): Attack {
     const held: Values = {};
     const quantities: Values = {};
@@ -52,7 +55,8 @@ namespace Rift {
     const form = m.laser ? (m.chain ? '연쇄 광선' : '레이저') : m.chain ? '연쇄 번개' : '투사체';
     return {
       ...b,
-      damage: (b.damage + v('damage') + p.gold * v('damagePerGold')) * (1 + v('damagePct')),
+      damage: (b.damage + v('damage') + p.gold * v('damagePerGold')) *
+        (1 + v('damagePct')) * multishotDamageFactor(v('multiDamage')),
       rate: b.rate * (1 + v('ratePct')),
       maxHp: b.maxHp + v('maxHp'),
       size: b.size * (1 + v('sizePct')),
@@ -91,7 +95,7 @@ namespace Rift {
     constructor(rng = Math.random) {
       this.rng = rng;
       this.player = {
-        zones: { deck: [], hand: [], used: [], discard: [], reserve: [], removed: [] },
+        zones: { deck: [], hand: [], used: [], discard: [], removed: [] },
         gold: 0,
         hp: 100,
         temp: {},
@@ -209,10 +213,14 @@ namespace Rift {
       if (slot >= config.shop.fixed.length) this.shop[slot] = this.roll();
       this.emit({ type: 'buy', id, uid: c.uid, from: 'shop' + slot, to: 'discard' });
     }
+    canPlay(c: Instance) {
+      const hand = this.player.zones.hand;
+      return this.ready && hand.includes(c) && cards[c.id].use.length > 0 &&
+        (c.id !== 'sacrifice' || hand.some(isPureUpgrade));
+    }
     play(uid: number) {
-      if (!this.ready) return false;
       const c = this.player.zones.hand.find((x) => x.uid === uid);
-      if (!c || !cards[c.id].use.length) return false;
+      if (!c || !this.canPlay(c)) return false;
       this.move(c, 'hand', 'used');
       this.resolver.play(c);
       return true;
@@ -233,7 +241,6 @@ namespace Rift {
       p.discount = p.pending.discount || 0;
       if (Object.values(p.pending).some(Boolean)) this.emit({ type: 'notice', text: '예약 효과 발동' });
       this.draw(config.handSize + (p.pending.draw || 0));
-      for (const c of [...p.zones.reserve]) this.move(c, 'reserve', 'hand');
       p.pending = {};
       this.refresh();
       this.wave = schedule(this.round, this.rng, this.enemyCountMultiplier);

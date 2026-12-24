@@ -1,15 +1,16 @@
 namespace Rift {
+  const forgeUpgrades: Record<string, string> = { coin: 'silver', silver: 'gold' };
   export const choiceTitles: Record<string, string> = {
     discard: '버릴 카드 선택',
     redraw: '교환할 카드 선택',
     hand: '손패로 가져올 카드',
     deck: '덱 위에 놓을 카드',
     order: '드로우 순서 지정',
-    reserve: '다음 라운드까지 보관',
     remove: '영구 제거할 카드',
+    sacrifice: '영구 제거할 순수 강화 카드',
     alchemy: '제거할 손패 선택',
     alchemyShop: '연금술 · 상점에서 1장 선택',
-    forge: '은화로 제련할 동전',
+    forge: '재련할 동전 또는 은화 선택',
     salvage: '분해할 카드 선택',
     spend: '소비할 골드 선택',
   };
@@ -44,15 +45,15 @@ namespace Rift {
       g.rebuild();
     }
     private eligible(c: Instance, filter: string | undefined) {
-      if (filter === 'pure') return cards[c.id].tags.includes('순수 강화');
+      if (filter === 'pure') return isPureUpgrade(c);
       return filter === 'money'
         ? cards[c.id].tags.includes('재화')
         : filter === 'active'
           ? cards[c.id].tags.includes('사용 효과')
           : filter === 'bought'
             ? c.bought === this.g.round
-            : filter === 'coin'
-              ? c.id === 'coin'
+            : filter === 'forgeable'
+              ? c.id in forgeUpgrades
               : true;
     }
     private apply(e: Effect, source: Instance) {
@@ -63,7 +64,7 @@ namespace Rift {
       if (e.chance !== undefined && g.rng() >= e.chance) return;
       if (e.if) {
         const yes: Record<string, boolean> = {
-          smallOwned: owned(p).length <= 14,
+          smallDeck: z.deck.length <= 7,
           largeOwned: owned(p).length >= 20,
           rich: p.gold >= 3,
           smallHand: z.hand.length <= 2,
@@ -71,7 +72,6 @@ namespace Rift {
         if (!yes[e.if]) n = e.otherwise || 0;
       }
       if (e.factor === 'pure') n *= z.hand.filter((c) => this.eligible(c, 'pure')).length;
-      if (e.factor === 'money') n *= z.hand.filter((c) => this.eligible(c, 'money')).length;
       if (e.factor === 'playedDraw')
         n *= this.playedDraw.size - Number(this.playedDraw.has(source.uid));
       if (e.cap) n = Math.min(n, e.cap);
@@ -93,9 +93,6 @@ namespace Rift {
           break;
         case 'shuffle':
           g.shuffleDeck();
-          break;
-        case 'repair':
-          g.core = Math.min(config.coreHp, g.core + n);
           break;
         case 'buff':
           p.temp[e.key!] = (p.temp[e.key!] || 0) + n;
@@ -195,11 +192,12 @@ namespace Rift {
           for (const c of selected) {
             if (e.action === 'forge') {
               g.move(c, e.zone!, 'removed');
-              g.gain('silver');
-              g.emit({ type: 'move', id: 'silver', from: 'removed', to: 'discard' });
-            } else if (['remove', 'salvage'].includes(e.action!)) {
+              const upgrade = g.gain(forgeUpgrades[c.id]);
+              g.emit({ type: 'move', id: upgrade.id, uid: upgrade.uid, from: 'removed', to: 'discard' });
+            } else if (['remove', 'salvage', 'sacrifice'].includes(e.action!)) {
               g.move(c, e.zone!, 'removed');
               if (e.action === 'salvage') p.gold += Math.floor(cards[c.id].cost / 2);
+              if (e.action === 'sacrifice') p.gold += 2;
             } else g.move(c, e.zone!, e.action === 'redraw' ? 'discard' : (e.action as Zone));
           }
         if (e.action === 'redraw') g.draw(selected.length);
